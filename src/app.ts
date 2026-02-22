@@ -1,6 +1,8 @@
-import { init_funxvideoplay } from "./videoplay/play.ts"
-console.log("this web-kit is info");
-const app = document.getElementById("app") as HTMLElement;
-init_funxvideoplay(app)
-
+declare const videojs:any;
+var player = videojs('my-video');
   
+player.src({
+    src: 'http://192.168.1.7:8080/vod/video.m3u8',
+    type: 'application/x-mpegURL'
+});
+player.play();
