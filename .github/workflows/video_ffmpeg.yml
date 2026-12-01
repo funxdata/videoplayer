@@ -1,0 +1,90 @@
+name: Video FFmpeg Sidecar
+
+# 发布 sys 包 ffmpeg_sidecar，供 videoplay_plugin 通过 dependencies-sys 自动安装。
+#   git tag ffmpeg-v6.1.1
+#   git push origin ffmpeg-v6.1.1
+#
+# 版本以 ffmpeg_sidecar/dytes.json 为准，tag 只负责触发与版本校验。
+# 产物由 scripts/fetch_ffmpeg_sidecar.py 从固定 release 下载，并校验 SHA-256。
+
+on:
+  push:
+    tags:
+      - "ffmpeg-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # 三个平台共用同一个包索引，必须串行更新 packages.json。
+  group: video-ffmpeg-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows, linux, macos]
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || matrix.platform == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#ffmpeg-v}"
+          version=$(python -c "import json;print(json.load(open('ffmpeg_sidecar/dytes.json',encoding='utf-8'))['version'])")
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 ffmpeg_sidecar/dytes.json 版本 ${version} 不一致"
+            exit 1
+          fi
+
+      - name: Verify manifest versions
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          pkg = json.loads(Path("ffmpeg_sidecar/dytes.json").read_text(encoding="utf-8"))
+          lock = json.loads(Path("ffmpeg_sidecar/versions.json").read_text(encoding="utf-8"))
+          if pkg["version"] != lock["package_version"]:
+              raise SystemExit(
+                  f"dytes.json 版本 {pkg['version']} 与 versions.json.package_version "
+                  f"{lock['package_version']} 不一致"
+              )
+          if pkg["version"] != lock["ffmpeg_version"]:
+              raise SystemExit(
+                  f"dytes.json 版本 {pkg['version']} 与 versions.json.ffmpeg_version "
+                  f"{lock['ffmpeg_version']} 不一致"
+              )
+          print("版本一致:", pkg["version"])
+          PY
+
+      - name: Fetch ffmpeg sidecar
+        run: python scripts/fetch_ffmpeg_sidecar.py --platform ${{ matrix.platform }}
+
+      # ffmpeg-static 的 macOS 产物是单架构；脚本已用 lipo 合并为 universal2。
+      - name: Verify macOS universal binary
+        if: matrix.platform == 'macos'
+        run: |
+          lipo -archs ffmpeg_sidecar/bin/ffmpeg
+          lipo -archs ffmpeg_sidecar/bin/ffmpeg | grep -q arm64
+          lipo -archs ffmpeg_sidecar/bin/ffmpeg | grep -q x86_64
+          lipo -archs ffmpeg_sidecar/bin/ffprobe | grep -q arm64
+          lipo -archs ffmpeg_sidecar/bin/ffprobe | grep -q x86_64
+
+      - name: Publish with dytes
+        uses: dytescn/dytes@v0.2.31
+        with:
+          dir: ffmpeg_sidecar

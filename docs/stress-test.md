@@ -114,7 +114,7 @@ cyctron.exe start -port 44944
 
 | 现象 | 处理 |
 |---|---|
-| `prepare` 返回 `ffmpeg_not_found` | 确认 `.dytes/bin/ffmpeg.exe` 或 `VIDEOPLAY_FFMPEG` |
+| `prepare` 返回 `ffmpeg_not_found` | 执行 `dytes install sys videoplay_plugin` 安装 `ffmpeg_sidecar`，或确认 `VIDEOPLAY_FFMPEG` / `libary/ffmpeg(.exe)` 可用 |
 | `max_running` 超过 `max_jobs` | 确认插件 DLL 已更新并重启 cyctron（句柄缓存） |
 | `play p95` 很高 | 检查是否首次切片、磁盘是否被其他任务占用 |
 | `rtmp hls_ready` 超时 | 确认端口 1935 未被占用；看 `.dytes/web/live/.../ffmpeg.log` |

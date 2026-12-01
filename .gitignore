@@ -143,6 +143,8 @@ plugin/target/
 plugin/Cargo.lock
 plugin/bin/*
 !plugin/bin/README.md
+ffmpeg_sidecar/bin/*
+!ffmpeg_sidecar/bin/README.md
 web/media/
 web/live/
 

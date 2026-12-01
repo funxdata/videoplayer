@@ -41,6 +41,7 @@
 | `web/` | 播放器 UI、任务进度、推流地址展示 | 媒体解析、切片、路径校验 |
 | cyctron | HTTP 路由、静态资源、插件加载与调用 | 业务语义、转码 |
 | `videoplay_plugin` | 源分类、校验、播放描述、任务/会话编排 | 渲染、DOM、UI 状态 |
+| `ffmpeg_sidecar` | 随包提供 `ffmpeg` / `ffprobe` 二进制 | 业务状态、HTTP 服务 |
 | ffmpeg | 解封装/转码/切片/推流接收 | 业务状态、HTTP 服务 |
 
 **核心闭环**：`web → cyctron → videoplay_plugin → ffmpeg → HLS 文件 → cyctron 静态托管 → Video.js`。
@@ -54,7 +55,7 @@ GET/POST /videoplay_plugin
   FFI-Symbol: health
   → cyctron 解析插件名 videoplay_plugin
   → dlopen ./libary/videoplay_plugin.dll（缓存句柄）
-  → 调用 post_health_v2(json_in, len, out, cap, &out_len)
+  → 调用 post_health(json_in, json_out)
   → {"ok":true,"interface":"health","data":{...}}
 ```
 
@@ -67,7 +68,7 @@ GET/POST /videoplay_plugin
   ↓ requestPlay(src)
 POST /videoplay_plugin  FFI-Symbol: play  {"src":"D:/video/a.mp4"}
   ↓
-videoplay_plugin::post_play_v2
+videoplay_plugin::post_play
   ├─ 文件不存在        → file_not_found
   ├─ 命中缓存          → {state:"ready", url:"/media/<key>/index.m3u8"}
   └─ 未命中            → 创建任务，立即返回 {state:"preparing", task:"t1"}
@@ -116,19 +117,40 @@ media_start {stream:"cam01", mode:"pull", src:"rtsp://..."}
 ## 3. cyctron 插件协议要点
 
 - 插件路径：`./libary/<name>.<ext>`，兼容 `lib<name>.<ext>`；
-- 符号映射：`<HTTP 方法小写>_<FFI-Symbol>_v2`，`FFI-Symbol` 缺省为 `test`；
+- 符号映射：`<HTTP 方法小写>_<FFI-Symbol>`（不带 `_v2`），
+  `FFI-Symbol` 缺省为 `test`；
 - C ABI：
 
 ```c
-int fn(const char *json_in, size_t json_in_len,
-       char *json_out, size_t json_out_cap, size_t *json_out_len);
+int fn(const char *json_in, char *json_out);
 ```
 
-- 返回 `0` 成功，`-1001` 表示输出不足（写入所需长度，宿主扩容重试），其他负值表现为 404；
+- 输出缓冲区由宿主提供（1 MiB），插件写入 NUL 结尾 JSON，成功返回 `0`；
 - 入参为 UTF-8 JSON，可为 `NULL`；query string 优先于 body；
 - 插件保持无全局有害状态；`static` 状态可跨调用保留。
 
+> cyctron 1.0.19+ 目前硬编码 `_v2` 后缀，需要 cyctron 侧支持回退普通符号，
+> 见本仓 issue 003；本仓不直接修改 cyctron。
+
 完整契约见 [plugin-api.md](./plugin-api.md)。
+
+### 3.1 插件源码结构
+
+参考其它 sys 插件模板，`plugin/src` 按“组件 + FFI”拆分：
+
+```
+plugin/src/
+├── lib.rs
+├── player/            ← videoplugin 的 FFI 接口
+│   ├── ffi.rs         ← 普通 2 参数导出（post_play 等）
+│   └── routes.rs      ← 路由、响应信封与业务 payload
+└── utils/             ← 组件模块
+    ├── cjson.rs       ← JSON 解析与宿主缓冲区写入
+    ├── config.rs      ← 运行配置与 ffmpeg 探测
+    ├── ffmpeg.rs      ← ffmpeg 命令构造与进度解析
+    ├── jobs.rs        ← 切片任务、媒体会话与注册表
+    └── source.rs      ← 播放源分类与 MIME
+```
 
 ## 4. 目录与部署
 
@@ -140,17 +162,21 @@ int fn(const char *json_in, size_t json_in_len,
 │   ├── assets/
 │   ├── media/           ← 本地切片产物（运行时生成，已 gitignore）
 │   └── live/            ← 推流/拉流 HLS 产物（运行时生成，已 gitignore）
-├── bin/
-│   └── ffmpeg(.exe)     ← 随包携带的 ffmpeg（也可放 libary/bin/）
-└── libary/
-    └── videoplay_plugin.dll
+├── libary/
+│   ├── videoplay_plugin.dll
+│   ├── ffmpeg(.exe)     ← ffmpeg_sidecar sys 包（dytes 平铺安装）
+│   ├── ffprobe(.exe)
+│   └── ffmpeg_sidecar/  ← sidecar 包清单
+└── bin/                 ← 兼容手工部署的旧位置
 ```
 
 - `libary/` 被 cyctron 的 `.gitignore` 忽略，插件产物不入库；
 - 覆盖 DLL 后必须重启 cyctron（句柄缓存）；
-- 插件与 cyctron 架构一致（Windows x64）；
+- 插件与 cyctron 架构一致（Windows x64 / Linux x64 / macOS universal）；
 - 发布使用 dytes：`web` 包（type `web`）与 `plugin` 包（type `sys`），各自 `dytes.json` 由 `dytes init` 生成；
-- ffmpeg 建议按平台放入 `plugin/bin/`，发布后位于应用运行目录的 `bin/`。
+- ffmpeg/ffprobe 由独立 `ffmpeg_sidecar` sys 包提供，`videoplay_plugin` 通过
+  `dependencies-sys` 声明依赖；dytes 把 sys 包导出文件平铺到 `libary/`，
+  插件按 `libary/` → `libary/bin/` → `bin/` → `PATH` 查找。
 
 ## 5. 线程与状态
 
@@ -168,7 +194,7 @@ int fn(const char *json_in, size_t json_in_len,
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 404 `Plugin Not Found` | 库不存在/符号不存在/返回非 0 | 检查 `libary/` 文件名、`FFI-Symbol`、重启 cyctron |
-| `ffmpeg_not_found` | 未随包放置 ffmpeg | 放到 `./bin` 或 `./libary/bin`，或设置 `VIDEOPLAY_FFMPEG` |
+| `ffmpeg_not_found` | 未随包放置 ffmpeg，或 sidecar 未安装 | 执行 `dytes install sys videoplay_plugin` 自动安装 `ffmpeg_sidecar`；或放到 `libary/` / `bin/` / `libary/bin/`，或设置 `VIDEOPLAY_FFMPEG`；health 的 `missing` 会列出缺失项 |
 | `file_not_found` | 本地路径不存在 | 提示用户检查路径 |
 | `port_in_use` | 端口已有活跃推流会话 | 换端口或先 `media_stop` |
 | 视频黑屏但接口成功 | 编码不兼容或 CORS | 使用 `transcode:true`；推流端改为 H.264/AAC |

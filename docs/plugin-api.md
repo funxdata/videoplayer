@@ -1,6 +1,9 @@
 # videoplay_plugin 接口契约
 
-插件以 cyctron **libary v2** 协议对外提供服务。实现文件：`plugin/src/lib.rs`；构建产物：`videoplay_plugin.dll` / `libvideoplay_plugin.so` / `libvideoplay_plugin.dylib`。
+插件使用普通 2 参数 FFI（与 cyctron 1.0.18、官方 `rust_demo` 模板一致）：
+`post_play(json_in, json_out)`，`json_out` 是宿主提供的 1 MiB 缓冲区。
+实现入口在 `plugin/src/player/ffi.rs`，组件在 `plugin/src/utils/`；
+构建产物：`videoplay_plugin.dll` / `libvideoplay_plugin.so` / `libvideoplay_plugin.dylib`。
 
 > 媒体不经过插件 ABI 传输。插件只返回 JSON，把 HLS 播放列表和分片写入 cyctron 的静态根目录（`web/`），由 cyctron 以普通静态文件托管。
 
@@ -12,32 +15,36 @@ Content-Type: application/json
 FFI-Symbol: <接口名>
 ```
 
-cyctron 将 `FFI-Symbol: play` 映射为导出符号 `post_play_v2`。缺省 `FFI-Symbol` 为 `test`（本插件不提供 `test`）。
+cyctron 将 `FFI-Symbol: play` 映射为普通导出符号 `post_play`
+（`<method>_<symbol>`，不带 `_v2`）。缺省 `FFI-Symbol` 为 `test`（本插件不提供 `test`）。
+
+> cyctron 1.0.19+ 目前硬编码 `_v2` 后缀；需要 cyctron 侧支持回退普通符号，
+> 见本仓 issue 003（跨库需求，不在本仓修改 cyctron）。
 
 | 接口 | 导出符号（POST / GET） | 说明 |
 |---|---|---|
-| `health` | `post_health_v2` / `get_health_v2` | 自检、能力与环境 |
-| `play` | `post_play_v2` / `get_play_v2` | 生成播放描述；本地文件自动开始切片 |
-| `prepare` | `post_prepare_v2` / `get_prepare_v2` | 显式创建本地切片任务 |
-| `task` | `post_task_v2` / `get_task_v2` | 查询切片任务 |
-| `stop` | `post_stop_v2` / `get_stop_v2` | 停止切片任务 |
-| `media_start` | `post_media_start_v2` / `get_media_start_v2` | 启动 RTMP 推流接收 / 拉流 |
-| `media_status` | `post_media_status_v2` / `get_media_status_v2` | 查询媒体会话 |
-| `media_stop` | `post_media_stop_v2` / `get_media_stop_v2` | 停止媒体会话 |
-| `media_list` | `post_media_list_v2` / `get_media_list_v2` | 列出媒体会话 |
-| `info` | `post_info_v2` / `get_info_v2` | 能力与协议说明 |
+| `health` | `post_health` / `get_health` | 自检、能力与环境 |
+| `play` | `post_play` / `get_play` | 生成播放描述；本地文件自动开始切片 |
+| `prepare` | `post_prepare` / `get_prepare` | 显式创建本地切片任务 |
+| `task` | `post_task` / `get_task` | 查询切片任务 |
+| `stop` | `post_stop` / `get_stop` | 停止切片任务 |
+| `media_start` | `post_media_start` / `get_media_start` | 启动 RTMP 推流接收 / 拉流 |
+| `media_status` | `post_media_status` / `get_media_status` | 查询媒体会话 |
+| `media_stop` | `post_media_stop` / `get_media_stop` | 停止媒体会话 |
+| `media_list` | `post_media_list` / `get_media_list` | 列出媒体会话 |
+| `info` | `post_info` / `get_info` | 能力与协议说明 |
 
 ## 2. C ABI
 
 ```c
-int post_<interface>_v2(
-    const char *json_in,      // UTF-8 JSON，可为 NULL
-    size_t json_in_len,       // 字节数，不依赖 NUL 结尾
-    char *json_out,           // 宿主缓冲区，首次 1 MB
-    size_t json_out_cap,      // 缓冲区容量
-    size_t *json_out_len      // 实际写入字节数（不含结尾 NUL）
+int post_<interface>(
+    const char *json_in,   // NUL 结尾的 UTF-8 JSON，可为 NULL
+    char *json_out         // 宿主提供的 1 MiB 缓冲区，插件写入 NUL 结尾 JSON
 );
 ```
+
+- 成功返回 `0`，失败返回负数（由宿主映射为 404）；
+- 输出超过 1 MiB 时返回 `-2`，并尽量写入固定错误 JSON。
 
 | 返回值 | 含义 |
 |---|---|
@@ -99,8 +106,9 @@ FFI-Symbol: health
   "interface": "health",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.0",
-    "abi": "v2",
+    "version": "0.1.3",
+    "abi": "v1",
+    "arch": "x86_64",
     "interfaces": [
       "health", "play", "prepare", "task", "stop", "info",
       "media_start", "media_status", "media_stop", "media_list"
@@ -116,10 +124,12 @@ FFI-Symbol: health
       "webrtc": false,
       "ffmpeg": true
     },
+    "missing": [],
+    "warnings": [],
     "config": {
       "web_root": "D:/app/web",
-      "ffmpeg": "D:/app/bin/ffmpeg.exe",
-      "ffprobe": "D:/app/bin/ffprobe.exe",
+      "ffmpeg": "D:/app/libary/ffmpeg.exe",
+      "ffprobe": "D:/app/libary/ffprobe.exe",
       "rtmp_bind": "127.0.0.1",
       "rtmp_port": 1935,
       "max_jobs": 2,
@@ -130,6 +140,15 @@ FFI-Symbol: health
 ```
 
 `capabilities` 中的 `local_file_slicing` / `rtmp_ingest` / `rtsp_pull` 取决于是否找到 ffmpeg。
+`missing` 列出缺失的工具（如 `["ffmpeg","ffprobe"]`），`hint` 给出安装方式；
+`arch` 为本机架构，`warnings` 在 ARM64 命中 x64 sidecar 等场景给出提示。
+
+```json
+{
+  "missing": ["ffmpeg"],
+  "hint": "缺少 ffmpeg/ffprobe：执行 dytes install sys videoplay_plugin 会自动安装 ffmpeg_sidecar，或设置 VIDEOPLAY_FFMPEG / VIDEOPLAY_FFPROBE"
+}
+```
 
 ## 5. `play`
 
@@ -151,9 +170,14 @@ FFI-Symbol: health
   "mime": "application/x-mpegURL",
   "kind": "hls",
   "player": "videojs",
-  "state": "ready"
+  "state": "ready",
+  "sliced": false,
+  "requires_local_path": true
 }
 ```
+
+`sliced` 表示返回的 `url` 是否为插件生成的 HLS 切片；`requires_local_path`
+为 `true` 时说明当前是直通地址，前端若想按分片播放应改传服务器本地绝对路径。
 
 本地文件已切片完成：
 
@@ -165,6 +189,8 @@ FFI-Symbol: health
   "kind": "hls",
   "player": "videojs",
   "state": "ready",
+  "sliced": true,
+  "requires_local_path": false,
   "cache_key": "<cache_key>",
   "message": "命中切片缓存"
 }
@@ -180,6 +206,8 @@ FFI-Symbol: health
   "kind": "hls",
   "player": "videojs",
   "state": "preparing",
+  "sliced": false,
+  "requires_local_path": false,
   "task": "t1",
   "progress": 42.5,
   "cache_key": "<cache_key>",
@@ -376,8 +404,8 @@ ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/demo \
   "interface": "info",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.0",
-    "abi": "v2",
+    "version": "0.1.3",
+    "abi": "v1",
     "endpoint": "/videoplay_plugin",
     "docs": ["docs/plugin-api.md", "docs/streaming.md"],
     "planned": ["http_flv", "webrtc"],
@@ -401,9 +429,12 @@ ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/demo \
 ffmpeg 探测顺序：
 
 1. 环境变量；
-2. `<cwd>/bin/`、`<cwd>/tools/`、`<cwd>/libary/bin/`；
-3. cyctron 可执行文件所在目录及其 `bin/`、`tools/`、`libary/bin/`；
+2. `<cwd>/bin/`、`<cwd>/tools/`、`<cwd>/libary/`、`<cwd>/libary/bin/`；
+3. cyctron 可执行文件所在目录及其 `bin/`、`tools/`、`libary/`、`libary/bin/`；
 4. `PATH`。
+
+`dytes install sys videoplay_plugin` 会把 `ffmpeg_sidecar` 装到 `<cwd>/libary/`，
+因此第 2 步即可命中；Unix 下插件会在找到后补 `0755` 执行位。
 
 ## 12. 前端调用
 
@@ -426,7 +457,9 @@ player.src({ src: body.data.url, type: body.data.mime });
 
 ## 13. 版本与兼容
 
-- HTTP 契约版本在 `health.data.abi` 中固定为 `v2`（cyctron libary 协议）；
-- 需要 cyctron **1.0.19+ / 当前 `sys/cyctron` 源码构建**；1.0.18 使用 v1 符号（无 `_v2`）与固定 64 KB 缓冲区，会返回 404；
+- HTTP 契约版本在 `health.data.abi` 中固定为 `v1`（普通 2 参数接口）；
+- 插件只导出普通符号（`post_play` 等），不提供 `_v2` 后缀；
+- cyctron 1.0.18 可直接调用；cyctron 1.0.19+ 需在 cyctron 侧回退普通符号，
+  见本仓 issue 003；
 - 新增接口只增加 `FFI-Symbol` 与导出符号，不改变既有签名；
 - 破坏性变更需同步更新本文档与 `web/` 调用方，并提升包版本。

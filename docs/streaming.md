@@ -157,7 +157,7 @@ media_start {stream:"cam01", mode:"pull", src:"rtsp://192.168.1.10/stream"}
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| `ffmpeg_not_found` | 未随包放置 ffmpeg | 放到 `./bin` / `./libary/bin`，或设置 `VIDEOPLAY_FFMPEG` |
+| `ffmpeg_not_found` | 未找到 ffmpeg（sidecar 未安装） | 执行 `dytes install sys videoplay_plugin` 自动安装 `ffmpeg_sidecar`；或放到 `libary/` / `libary/bin/` / `bin/`，或设置 `VIDEOPLAY_FFMPEG` |
 | `port_in_use` | 端口已有活跃推流会话 | 换端口或先 `media_stop` |
 | 推流地址连不上 | 插件未启动 / 端口未监听 | 先 `media_start`，确认 `health.capabilities.rtmp_ingest` |
 | 播放 404 | HLS 产物不在 `web_root` 下 | 检查 `health.config.web_root` |

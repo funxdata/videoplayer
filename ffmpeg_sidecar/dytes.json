@@ -1,0 +1,28 @@
+{
+  "author": "funxdata",
+  "description": "ffmpeg/ffprobe sidecar for videoplay_plugin",
+  "name": "ffmpeg_sidecar",
+  "platform-exports": {
+    "windows": {
+      "./bin/ffmpeg.exe": "ffmpeg.exe",
+      "./bin/ffprobe.exe": "ffprobe.exe",
+      "./bin/LICENSE-ffmpeg.txt": "ffmpeg_sidecar-LICENSE.txt",
+      "./NOTICE.md": "ffmpeg_sidecar-NOTICE.md"
+    },
+    "linux": {
+      "./bin/ffmpeg": "ffmpeg",
+      "./bin/ffprobe": "ffprobe",
+      "./bin/LICENSE-ffmpeg.txt": "ffmpeg_sidecar-LICENSE.txt",
+      "./NOTICE.md": "ffmpeg_sidecar-NOTICE.md"
+    },
+    "macos": {
+      "./bin/ffmpeg": "ffmpeg",
+      "./bin/ffprobe": "ffprobe",
+      "./bin/LICENSE-ffmpeg.txt": "ffmpeg_sidecar-LICENSE.txt",
+      "./NOTICE.md": "ffmpeg_sidecar-NOTICE.md"
+    }
+  },
+  "type": "sys",
+  "uuid": "1efa7cb7-a295-4475-b947-a5f5e93d89f6",
+  "version": "6.1.1"
+}

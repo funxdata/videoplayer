@@ -20,7 +20,7 @@
 
 ## M1：控制面闭环
 
-- `post_health_v2` / `post_play_v2` / `post_info_v2` 及 GET 变体；
+- `post_health` / `post_play` / `post_info` 及 GET 变体；
 - JSON 信封、`-1001` 扩容、错误码；
 - 源分类与 MIME 推断；
 - 单实例 Video.js 播放器，`?src=` 驱动。
@@ -72,7 +72,19 @@ web/media/<cache_key>/
 3. **切片清理**：LRU/过期删除 `web/media`、`web/live`；
 4. **多视频列表**：元数据列表 + 按需切片；
 5. **转码策略**：编码探测后自动决定 copy/transcode；
-6. **打包**：`plugin` 包按平台携带 ffmpeg/ffprobe，`dytes.json` 声明平台产物。
+6. **打包**：✅ 已拆出独立 `ffmpeg_sidecar` sys 包，三平台产物由 CI 固定版本下载并校验。
+
+## M5：ffmpeg 分发（已实施）
+
+- `ffmpeg_sidecar/`：sys 包，按 `windows` / `linux` / `macos` 导出
+  `ffmpeg`、`ffprobe` 与许可证；
+- `videoplay_plugin` 的 `dytes.json` 增加 `dependencies-sys.ffmpeg_sidecar`，
+  消费方只执行 `dytes install sys videoplay_plugin` 即可获得完整运行环境；
+- `scripts/fetch_ffmpeg_sidecar.py`：固定 release + SHA-256 校验，
+  macOS 用 `lipo` 合并 arm64/x86_64；
+- 插件侧补 `libary/` 查找、Unix `0755` 与 health `missing` 诊断。
+
+详见 [usage.md §1.1](./usage.md) 与 [ffmpeg_sidecar/NOTICE.md](../ffmpeg_sidecar/NOTICE.md)。
 
 ## 验证
 
@@ -96,5 +108,5 @@ cd web && deno check src/app.ts
 | 多路 RTMP 由谁实现 | 多端口 ffmpeg / 嵌入 xiu `rtmp` | 先多端口，长期嵌 xiu |
 | 切片清理策略 | LRU / TTL / 手动 | TTL + 容量上限 |
 | 低延迟协议 | HTTP-FLV / WebRTC | 先 HTTP-FLV |
-| ffmpeg 分发 | 随包 sidecar / 静态链接 libav* | 随包 sidecar |
+| ffmpeg 分发 | 独立 sys 包 / 并入插件 / 运行时下载 / 系统依赖 | 独立 `ffmpeg_sidecar` sys 包（已实施） |
 | 转码默认值 | 始终 copy / 自动探测 | copy 优先，失败提示 transcode |

@@ -26,7 +26,8 @@
 ```bash
 cd web && deno task pack && cd ..   # 修改前端后重新生成 assets/videoplayer_app_<version>.js
 cargo build --release --manifest-path plugin/Cargo.toml
-# 把 videoplay_plugin.dll 放入 cyctron 的 libary/，ffmpeg 放入 bin/
+# 发布后由 dytes 安装：插件进 libary/，ffmpeg_sidecar 自动提供 libary/ffmpeg
+# dytes install sys videoplay_plugin
 # 启动 cyctron 后打开 http://127.0.0.1:44944/?src=D:/video/a.mp4
 ```
 

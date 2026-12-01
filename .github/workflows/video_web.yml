@@ -1,10 +1,10 @@
 name: Video Web
 
 # 发布 web 包 videoplayer。
-#   git tag web-v0.1.1
-#   git push origin web-v0.1.1
+#   git tag web-v0.1.2
+#   git push origin web-v0.1.2
 #
-# 也可以用统一的 v0.1.1 tag 同时发布两个包；各工作流会分别校验自己的版本。
+# 只接受包级 tag：web 与插件版本各自独立，统一 v* tag 不再触发本工作流。
 #
 # dytes Action 使用内置官方 S3 凭证，不需要在仓库里配置发布参数；
 # 版本以 web/dytes.json 为准，tag 只负责触发与版本校验。
@@ -13,15 +13,15 @@ on:
   push:
     tags:
       - "web-v*"
-      - "v*"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: video-web-${{ github.ref }}
-  cancel-in-progress: true
+  # 同一包的索引更新必须串行；不同 ref 并发发布会让 packages.json 丢版本。
+  group: video-web-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -40,13 +40,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == web-v* ]]; then
-            tag="${GITHUB_REF_NAME#web-v}"
-          elif [[ "$GITHUB_REF_NAME" == v* ]]; then
-            tag="${GITHUB_REF_NAME#v}"
-          else
-            exit 0
-          fi
+          tag="${GITHUB_REF_NAME#web-v}"
           version=$(node -p "require('./web/dytes.json').version")
           if [ "$tag" != "$version" ]; then
             echo "::error::tag ${GITHUB_REF_NAME} 与 web/dytes.json 版本 ${version} 不一致"

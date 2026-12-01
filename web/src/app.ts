@@ -112,15 +112,20 @@ if (mount) {
         : `HLS：${session.hls_url}`;
       setStatus(`等待推流：${session.rtmp_url ?? session.stream}`);
 
-      const ready = await waitForMediaReady(session.stream, (current) => {
-        if (seq !== sessionSeq) return;
-        setStatus(
-          current.hls_ready
-            ? "已收到流，准备播放…"
-            : `等待推流（${current.state}）…`,
-        );
-      });
-      if (seq !== sessionSeq) return;
+      const ready = await waitForMediaReady(
+        session.stream,
+        (current) => {
+          if (seq !== sessionSeq) return;
+          setStatus(
+            current.hls_ready
+              ? "已收到流，准备播放…"
+              : `等待推流（${current.state}）…`,
+          );
+        },
+        undefined,
+        () => seq !== sessionSeq,
+      );
+      if (seq !== sessionSeq || ready === null) return;
 
       await play(ready.hls_url);
     } catch (error) {

@@ -23,7 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_BASE = "http://127.0.0.1:8864"
 DEFAULT_INPUT = REPO / "testvideo" / "2_video.mp4"
-DEFAULT_FFMPEG = REPO / ".dytes" / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+DEFAULT_FFMPEG = REPO / ".dytes" / "libary" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
 
 
 def call(base: str, symbol: str, payload: dict, timeout: float = 30.0) -> dict:
@@ -74,25 +74,31 @@ def make_clips(ffmpeg: Path, source: Path, count: int, seconds: int, out_dir: Pa
     return clips
 
 
-def prepare_concurrently(base: str, clips: list[Path], timeout: float) -> tuple[list[dict], float, int]:
+def prepare_concurrently(
+    base: str, clips: list[Path], timeout: float
+) -> tuple[list[dict], float, int, int]:
     started = time.perf_counter()
-    task_ids: list[str] = []
+    task_ids: list[str | None] = []
 
-    def prepare(path: Path) -> str:
+    def prepare(path: Path) -> str | None:
         data = call(base, "prepare", {"path": str(path).replace("\\", "/")})
-        return data["task"]
+        # 命中缓存时 task 为 null，直接视为完成。
+        return data.get("task")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(clips)) as pool:
         futures = [pool.submit(prepare, clip) for clip in clips]
         for fut in futures:
             task_ids.append(fut.result())
 
+    pending = [task_id for task_id in task_ids if task_id is not None]
+    cached = len(task_ids) - len(pending)
+
     deadline = time.time() + timeout
     max_running = 0
     finals: dict[str, dict] = {}
     while time.time() < deadline:
         running = 0
-        for task_id in task_ids:
+        for task_id in pending:
             if task_id in finals:
                 continue
             task = call(base, "task", {"id": task_id})
@@ -102,18 +108,20 @@ def prepare_concurrently(base: str, clips: list[Path], timeout: float) -> tuple[
             if state in ("done", "failed", "stopped"):
                 finals[task_id] = task
         max_running = max(max_running, running)
-        if len(finals) == len(task_ids):
+        if len(finals) == len(pending):
             break
         time.sleep(0.25)
 
     elapsed = time.perf_counter() - started
-    results = [finals.get(task_id, {"id": task_id, "state": "timeout"}) for task_id in task_ids]
+    results = [
+        finals.get(task_id, {"id": task_id, "state": "timeout"}) for task_id in pending
+    ]
     for item in results:
         print(
             f"[prepare] {item.get('id')} state={item.get('state')} "
             f"progress={item.get('progress')} message={item.get('message')}"
         )
-    return results, elapsed, max_running
+    return results, elapsed, max_running, cached
 
 
 def rapid_play(base: str, clips: list[Path], rounds: int) -> list[float]:
@@ -129,8 +137,21 @@ def rapid_play(base: str, clips: list[Path], rounds: int) -> list[float]:
         urls.append(data["url"])
     for url in sorted(set(urls)):
         status, text = get(base, url)
-        if status != 200 or "#EXTM3U" not in text:
+        if status != 200 or "#EXTM3U" not in text or "#EXTINF" not in text:
             raise RuntimeError(f"播放列表不可用: {url} status={status}")
+        segment = next(
+            (
+                line.strip()
+                for line in text.splitlines()
+                if line.strip() and not line.startswith("#")
+            ),
+            None,
+        )
+        if segment:
+            segment_url = url.rsplit("/", 1)[0] + "/" + segment
+            segment_status, _ = get(base, segment_url)
+            if segment_status != 200:
+                raise RuntimeError(f"分片不可用: {segment_url} status={segment_status}")
     return latencies
 
 
@@ -222,7 +243,18 @@ def main() -> int:
     if not args.input.is_file():
         print(f"源视频不存在: {args.input}", file=sys.stderr)
         return 2
-    ffmpeg = args.ffmpeg if args.ffmpeg.is_file() else Path("ffmpeg")
+    if args.ffmpeg.is_file():
+        ffmpeg = args.ffmpeg
+    else:
+        resolved = shutil.which("ffmpeg")
+        if not resolved:
+            print(
+                "未找到 ffmpeg：请先 dytes install sys videoplay_plugin，"
+                "或用 --ffmpeg 指定路径",
+                file=sys.stderr,
+            )
+            return 2
+        ffmpeg = Path(resolved)
 
     health = call(args.base, "health", {})
     config = health.get("config", {})
@@ -234,11 +266,13 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="videoplayer-stress-"))
     try:
         clips = make_clips(ffmpeg, args.input, max(1, args.clips), max(1, args.seconds), tmp)
-        results, elapsed, max_running = prepare_concurrently(args.base, clips, args.timeout)
+        results, elapsed, max_running, cached = prepare_concurrently(
+            args.base, clips, args.timeout
+        )
         failed = [item for item in results if item.get("state") != "done"]
         print(
             f"[prepare] ok={len(results) - len(failed)}/{len(results)} "
-            f"elapsed={elapsed:.2f}s max_running={max_running}"
+            f"cached={cached} elapsed={elapsed:.2f}s max_running={max_running}"
         )
         if failed:
             print(f"[prepare] 失败: {failed}", file=sys.stderr)

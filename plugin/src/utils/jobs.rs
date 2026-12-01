@@ -4,8 +4,8 @@
 //! 独立线程里执行；插件内用 `OnceLock<Mutex<Registry>>` 保存跨调用的任务状态，
 //! 依靠 cyctron 对 dlopen 句柄的缓存实现常驻。
 
-use crate::config::Config;
-use crate::ffmpeg;
+use crate::utils::config::Config;
+use crate::utils::ffmpeg;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -15,10 +15,17 @@ use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const POLL: Duration = Duration::from_millis(200);
 const LOG_TAIL_BYTES: u64 = 8192;
+/// 已结束任务/会话在注册表中的保留时间与数量上限。
+const FINISHED_TTL_MS: u128 = 10 * 60 * 1000;
+const MAX_FINISHED_TASKS: usize = 128;
+const MAX_FINISHED_SESSIONS: usize = 64;
+/// 拉流会话在 ffmpeg 异常退出后的最大重试次数与退避秒数。
+const MAX_PULL_RESTARTS: u32 = 3;
+const PULL_RESTART_DELAYS: [u64; 3] = [1, 5, 30];
 
 #[derive(Debug, Clone)]
 pub struct JobError {
@@ -67,6 +74,70 @@ fn registry() -> &'static Mutex<Registry> {
             next: 1,
         })
     })
+}
+
+fn is_finished_state(state: &str) -> bool {
+    matches!(state, "done" | "failed" | "stopped")
+}
+
+fn task_finished_at(task: &Task) -> Option<u128> {
+    let state = lock(&task.state);
+    is_finished_state(&state.state).then_some(state.updated_ms)
+}
+
+fn session_finished_at(session: &Session) -> Option<u128> {
+    let state = lock(&session.state);
+    is_finished_state(&state.state).then_some(state.updated_ms)
+}
+
+/// 回收过期的已结束任务/会话，避免插件常驻时注册表只增不减（issue 009）。
+///
+/// 保留最近 `FINISHED_TTL_MS` 内的条目，并对已结束条目设置数量上限；
+/// 调用方必须持有 registry 锁。
+fn prune_registry(reg: &mut Registry) {
+    let now = now_ms();
+
+    let mut finished: Vec<(String, u128)> = reg
+        .tasks
+        .iter()
+        .filter_map(|(id, task)| task_finished_at(task).map(|at| (id.clone(), at)))
+        .collect();
+    let mut kept = Vec::new();
+    for (id, at) in finished.drain(..) {
+        if now.saturating_sub(at) > FINISHED_TTL_MS {
+            reg.tasks.remove(&id);
+        } else {
+            kept.push((id, at));
+        }
+    }
+    if kept.len() > MAX_FINISHED_TASKS {
+        kept.sort_by_key(|(_, at)| *at);
+        let remove = kept.len() - MAX_FINISHED_TASKS;
+        for (id, _) in kept.into_iter().take(remove) {
+            reg.tasks.remove(&id);
+        }
+    }
+
+    let mut finished: Vec<(String, u128)> = reg
+        .sessions
+        .iter()
+        .filter_map(|(id, session)| session_finished_at(session).map(|at| (id.clone(), at)))
+        .collect();
+    let mut kept = Vec::new();
+    for (id, at) in finished.drain(..) {
+        if now.saturating_sub(at) > FINISHED_TTL_MS {
+            reg.sessions.remove(&id);
+        } else {
+            kept.push((id, at));
+        }
+    }
+    if kept.len() > MAX_FINISHED_SESSIONS {
+        kept.sort_by_key(|(_, at)| *at);
+        let remove = kept.len() - MAX_FINISHED_SESSIONS;
+        for (id, _) in kept.into_iter().take(remove) {
+            reg.sessions.remove(&id);
+        }
+    }
 }
 
 /// 全局切片槽位：限制同时运行的 ffmpeg 切片进程，避免低端机磁盘/CPU 抖动。
@@ -204,8 +275,11 @@ impl Task {
     }
 }
 
-/// 由绝对路径 + 文件大小 + mtime 计算稳定的缓存键（FNV-1a 64）。
-pub fn cache_key_for(input: &Path) -> std::io::Result<String> {
+/// 由绝对路径 + 文件大小 + mtime + 切片模式计算稳定的缓存键（FNV-1a 64）。
+///
+/// `transcode` 必须参与哈希：同一个文件可能同时存在流拷贝与 H.264/AAC
+/// 两份产物，不能互相命中（issue 007）。
+pub fn cache_key_for(input: &Path, transcode: bool) -> std::io::Result<String> {
     let canonical = fs::canonicalize(input)?;
     let meta = fs::metadata(&canonical)?;
     let mtime = meta
@@ -219,6 +293,7 @@ pub fn cache_key_for(input: &Path) -> std::io::Result<String> {
     bytes.extend_from_slice(canonical.to_string_lossy().as_bytes());
     bytes.extend_from_slice(&meta.len().to_le_bytes());
     bytes.extend_from_slice(&mtime.to_le_bytes());
+    bytes.extend_from_slice(if transcode { b"transcode" } else { b"copy" });
     Ok(format!("{:016x}", fnv1a(&bytes)))
 }
 
@@ -231,10 +306,36 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// VOD 播放列表是否已经完整生成（ffmpeg 成功收尾会写 ENDLIST）。
+/// 播放列表里是否至少有一个可用的分片文件（非注释行且文件存在、非空）。
+///
+/// 直播只依赖这个判断：ffmpeg 可能先创建空 `index.m3u8`，不能仅凭文件存在
+/// 就认为可以播放（issue 015）。
+fn playlist_has_segment(dir: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(dir.join("index.m3u8")) else {
+        return false;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if Path::new(line).is_absolute() || line.contains("..") {
+            continue;
+        }
+        let segment = dir.join(line);
+        if let Ok(meta) = fs::metadata(&segment) {
+            if meta.is_file() && meta.len() > 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// VOD 播放列表是否已经完整生成，且至少一个分片可读。
 pub fn slice_ready(dir: &Path) -> bool {
     fs::read_to_string(dir.join("index.m3u8"))
-        .map(|text| text.contains("#EXT-X-ENDLIST"))
+        .map(|text| text.contains("#EXT-X-ENDLIST") && playlist_has_segment(dir))
         .unwrap_or(false)
 }
 
@@ -254,7 +355,7 @@ pub fn ensure_slice(
         ));
     }
 
-    let key = cache_key_for(input)
+    let key = cache_key_for(input, transcode)
         .map_err(|e| JobError::new("file_unreadable", format!("无法读取文件元数据: {e}")))?;
     let out_dir = cfg.media_dir(&key);
     let canonical = fs::canonicalize(input).unwrap_or_else(|_| input.to_path_buf());
@@ -264,36 +365,35 @@ pub fn ensure_slice(
     }
 
     {
-        let reg = lock(registry());
-        if !force {
-            if let Some(task) = reg
-                .tasks
-                .values()
-                .find(|t| t.cache_key == key && t.is_active())
-            {
-                return Ok(task.clone());
-            }
+        let mut reg = lock(registry());
+        prune_registry(&mut reg);
+        if let Some(task) = reg
+            .tasks
+            .values()
+            .find(|t| t.cache_key == key && t.is_active())
+        {
+            return Ok(task.clone());
         }
     }
 
     if !cfg.has_ffmpeg() {
         return Err(JobError::new(
             "ffmpeg_not_found",
-            "未找到 ffmpeg；请把 ffmpeg 放到 ./bin 或 ./libary/bin，或设置 VIDEOPLAY_FFMPEG",
+            "未找到 ffmpeg；请把 ffmpeg 放到 ./libary、./bin 或 ./libary/bin，或设置 VIDEOPLAY_FFMPEG",
         ));
     }
 
     let task = {
         let mut reg = lock(registry());
-        // 二次检查，避免并发请求重复创建。
-        if !force {
-            if let Some(task) = reg
-                .tasks
-                .values()
-                .find(|t| t.cache_key == key && t.is_active())
-            {
-                return Ok(task.clone());
-            }
+        prune_registry(&mut reg);
+        // 二次检查，避免并发请求重复创建；force 也必须复用正在写的任务，
+        // 否则两个 ffmpeg 会同时写同一个输出目录（issue 008）。
+        if let Some(task) = reg
+            .tasks
+            .values()
+            .find(|t| t.cache_key == key && t.is_active())
+        {
+            return Ok(task.clone());
         }
         let id = format!("t{}", reg.next);
         reg.next += 1;
@@ -425,6 +525,10 @@ pub fn stop_task(id: &str) -> JobResult<Value> {
         .get(id)
         .cloned()
         .ok_or_else(|| JobError::new("task_not_found", format!("任务不存在: {id}")))?;
+    // 已完成/失败/已停止的任务没有后台线程再更新状态，不能再置 stopping。
+    if !task.is_active() {
+        return Ok(task.view());
+    }
     task.cancel.store(true, Ordering::Relaxed);
     task.set("stopping", None, "正在停止…");
     Ok(task.view())
@@ -438,6 +542,7 @@ pub struct SessionState {
     state: String,
     message: String,
     hls_ready: bool,
+    restarts: u32,
     updated_ms: u128,
 }
 
@@ -472,6 +577,12 @@ impl Session {
         }
     }
 
+    fn set_restarts(&self, restarts: u32) {
+        let mut s = lock(&self.state);
+        s.restarts = restarts;
+        s.updated_ms = now_ms();
+    }
+
     fn is_active(&self) -> bool {
         matches!(lock(&self.state).state.as_str(), "queued" | "running")
     }
@@ -491,6 +602,7 @@ impl Session {
             "state": s.state,
             "message": s.message,
             "hls_ready": s.hls_ready,
+            "restarts": s.restarts,
             "updated_at": s.updated_ms,
         })
     }
@@ -505,13 +617,13 @@ pub struct MediaRequest {
 }
 
 pub fn start_media(cfg: &Config, req: MediaRequest) -> JobResult<Value> {
-    if !crate::config::is_safe_name(&req.app) {
+    if !crate::utils::config::is_safe_name(&req.app) {
         return Err(JobError::new(
             "invalid_app",
             "app 只能包含字母、数字、下划线或短横线",
         ));
     }
-    if !crate::config::is_safe_name(&req.stream) {
+    if !crate::utils::config::is_safe_name(&req.stream) {
         return Err(JobError::new(
             "invalid_stream",
             "stream 只能包含字母、数字、下划线或短横线",
@@ -550,7 +662,7 @@ pub fn start_media(cfg: &Config, req: MediaRequest) -> JobResult<Value> {
     if !cfg.has_ffmpeg() {
         return Err(JobError::new(
             "ffmpeg_not_found",
-            "未找到 ffmpeg；请把 ffmpeg 放到 ./bin 或 ./libary/bin，或设置 VIDEOPLAY_FFMPEG",
+            "未找到 ffmpeg；请把 ffmpeg 放到 ./libary、./bin 或 ./libary/bin，或设置 VIDEOPLAY_FFMPEG",
         ));
     }
 
@@ -564,6 +676,7 @@ pub fn start_media(cfg: &Config, req: MediaRequest) -> JobResult<Value> {
 
     let session = {
         let mut reg = lock(registry());
+        prune_registry(&mut reg);
 
         if let Some(existing) = reg
             .sessions
@@ -575,7 +688,7 @@ pub fn start_media(cfg: &Config, req: MediaRequest) -> JobResult<Value> {
         if let Some(busy) = reg
             .sessions
             .values()
-            .find(|s| s.port == port && s.is_active())
+            .find(|s| s.mode == "push" && s.port == port && s.is_active())
         {
             return Err(JobError::new(
                 "port_in_use",
@@ -607,6 +720,7 @@ pub fn start_media(cfg: &Config, req: MediaRequest) -> JobResult<Value> {
                 state: "queued".into(),
                 message: "排队中".into(),
                 hls_ready: false,
+                restarts: 0,
                 updated_ms: now_ms(),
             }),
         });
@@ -646,110 +760,144 @@ fn clear_live_output(dir: &Path) {
 }
 
 fn run_session(cfg: Config, session: Arc<Session>) {
-    let ffmpeg = match cfg.ffmpeg.as_ref() {
-        Some(path) => path.clone(),
-        None => {
-            session.set("failed", "未找到 ffmpeg");
-            return;
-        }
+    let Some(ffmpeg) = cfg.ffmpeg.clone() else {
+        session.set("failed", "未找到 ffmpeg");
+        return;
     };
 
     let log_path = session.out_dir.join("ffmpeg.log");
-    let log = match File::create(&log_path) {
-        Ok(file) => file,
-        Err(err) => {
-            session.set("failed", format!("无法创建日志文件: {err}"));
-            return;
-        }
-    };
-
-    let mut cmd = if session.mode == "pull" {
-        ffmpeg::pull_command(
-            &ffmpeg,
-            session.src.as_deref().unwrap_or(""),
-            &session.out_dir,
-        )
-    } else {
-        ffmpeg::rtmp_listen_command(
-            &ffmpeg,
-            &session.bind,
-            session.port,
-            &session.app,
-            &session.stream,
-            &session.out_dir,
-        )
-    };
-    cmd.stdout(Stdio::piped()).stderr(Stdio::from(log));
-
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(err) => {
-            session.set("failed", format!("无法启动 ffmpeg: {err}"));
-            return;
-        }
-    };
-
-    session.set(
-        "running",
-        if session.mode == "pull" {
-            "正在拉流…"
-        } else {
-            "等待推流…"
-        },
-    );
-
-    // 必须持续排空 stdout，否则 `-progress` 输出会填满管道。
-    let reader = child.stdout.take().map(|stdout| {
-        thread::spawn(move || {
-            let mut lines = BufReader::new(stdout).lines();
-            for _ in lines.by_ref() {}
-        })
-    });
-
     let mut hls_seen = false;
-    let outcome = loop {
-        if session.cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            break WaitOutcome::Cancelled;
-        }
-        if !hls_seen && session.out_dir.join("index.m3u8").is_file() {
-            hls_seen = true;
-            session.set_hls_ready();
-            session.set(
-                "running",
-                if session.mode == "pull" {
-                    "拉流中"
-                } else {
-                    "推流接收中"
-                },
-            );
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break WaitOutcome::Exited(Ok(status)),
-            Ok(None) => thread::sleep(POLL),
-            Err(err) => break WaitOutcome::Exited(Err(err)),
-        }
-    };
+    let mut attempt = 0u32;
 
-    if let Some(handle) = reader {
-        let _ = handle.join();
-    }
+    loop {
+        // 每次尝试都追加日志，保留上一次失败原因。
+        let log = match open_log(&log_path) {
+            Ok(file) => file,
+            Err(err) => {
+                session.set("failed", format!("无法创建日志文件: {err}"));
+                return;
+            }
+        };
 
-    match outcome {
-        WaitOutcome::Cancelled => session.set("stopped", "已停止"),
-        WaitOutcome::Exited(Ok(status)) if status.success() => {
-            session.set("stopped", "媒体进程已结束")
+        let mut cmd = if session.mode == "pull" {
+            ffmpeg::pull_command(
+                &ffmpeg,
+                session.src.as_deref().unwrap_or(""),
+                &session.out_dir,
+            )
+        } else {
+            ffmpeg::rtmp_listen_command(
+                &ffmpeg,
+                &session.bind,
+                session.port,
+                &session.app,
+                &session.stream,
+                &session.out_dir,
+            )
+        };
+        cmd.stdout(Stdio::piped()).stderr(Stdio::from(log));
+
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(err) => {
+                session.set("failed", format!("无法启动 ffmpeg: {err}"));
+                return;
+            }
+        };
+
+        session.set(
+            "running",
+            if session.mode == "pull" && attempt > 0 {
+                format!("正在重连…（{attempt}/{MAX_PULL_RESTARTS}）")
+            } else if session.mode == "pull" {
+                "正在拉流…".to_string()
+            } else {
+                "等待推流…".to_string()
+            },
+        );
+
+        // 必须持续排空 stdout，否则 `-progress` 输出会填满管道。
+        let reader = child.stdout.take().map(|stdout| {
+            thread::spawn(move || {
+                let mut lines = BufReader::new(stdout).lines();
+                for _ in lines.by_ref() {}
+            })
+        });
+
+        let outcome = loop {
+            if session.cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                break WaitOutcome::Cancelled;
+            }
+            if !hls_seen && playlist_has_segment(&session.out_dir) {
+                hls_seen = true;
+                session.set_hls_ready();
+                session.set(
+                    "running",
+                    if session.mode == "pull" {
+                        "拉流中"
+                    } else {
+                        "推流接收中"
+                    },
+                );
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break WaitOutcome::Exited(Ok(status)),
+                Ok(None) => thread::sleep(POLL),
+                Err(err) => break WaitOutcome::Exited(Err(err)),
+            }
+        };
+
+        if let Some(handle) = reader {
+            let _ = handle.join();
         }
-        WaitOutcome::Exited(Ok(status)) => session.set(
-            "failed",
-            format!(
-                "ffmpeg 退出码 {}：{}",
-                status.code().unwrap_or(-1),
-                log_tail(&log_path)
-            ),
-        ),
-        WaitOutcome::Exited(Err(err)) => session.set("failed", format!("等待 ffmpeg 失败: {err}")),
+
+        match outcome {
+            WaitOutcome::Cancelled => {
+                session.set("stopped", "已停止");
+                return;
+            }
+            WaitOutcome::Exited(Ok(status)) if status.success() => {
+                session.set("stopped", "媒体进程已结束");
+                return;
+            }
+            WaitOutcome::Exited(Ok(status)) => {
+                let can_retry = session.mode == "pull"
+                    && !session.cancel.load(Ordering::Relaxed)
+                    && attempt < MAX_PULL_RESTARTS;
+                if can_retry {
+                    attempt += 1;
+                    session.set_restarts(attempt);
+                    let delay = PULL_RESTART_DELAYS[(attempt - 1) as usize];
+                    session.set(
+                        "running",
+                        format!(
+                            "连接中断，{delay}s 后重连（{attempt}/{MAX_PULL_RESTARTS}）：{}",
+                            log_tail(&log_path)
+                        ),
+                    );
+                    if !sleep_interruptible(delay, &session.cancel) {
+                        session.set("stopped", "已停止");
+                        return;
+                    }
+                    continue;
+                }
+                session.set(
+                    "failed",
+                    format!(
+                        "ffmpeg 退出码 {}：{}",
+                        status.code().unwrap_or(-1),
+                        log_tail(&log_path)
+                    ),
+                );
+                return;
+            }
+            WaitOutcome::Exited(Err(err)) => {
+                session.set("failed", format!("等待 ffmpeg 失败: {err}"));
+                return;
+            }
+        }
     }
 }
 
@@ -777,6 +925,10 @@ pub fn media_view(spec: &str) -> Option<Value> {
 pub fn stop_media(spec: &str) -> JobResult<Value> {
     let session = find_session(spec)
         .ok_or_else(|| JobError::new("media_not_found", format!("媒体会话不存在: {spec}")))?;
+    // 已停止/失败的会话没有 supervisor 再更新状态，保持原状态返回。
+    if !session.is_active() {
+        return Ok(session.view());
+    }
     session.cancel.store(true, Ordering::Relaxed);
     session.set("stopping", "正在停止…");
     Ok(session.view())
@@ -818,6 +970,18 @@ fn wait_with_cancel(child: &mut Child, cancel: &AtomicBool) -> WaitOutcome {
     }
 }
 
+/// 可被 `stop_media` 打断的退避等待；返回 `false` 表示期间收到停止请求。
+fn sleep_interruptible(seconds: u64, cancel: &AtomicBool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < deadline {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        thread::sleep(POLL);
+    }
+    !cancel.load(Ordering::Relaxed)
+}
+
 fn log_tail(path: &Path) -> String {
     let mut file = match File::open(path) {
         Ok(file) => file,
@@ -845,8 +1009,7 @@ fn log_tail(path: &Path) -> String {
     joined.chars().take(600).collect()
 }
 
-/// 打开日志文件（供测试或未来扩展使用）。
-#[allow(dead_code)]
+/// 打开日志文件（追加写入，保留历次重连日志）。
 fn open_log(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().create(true).append(true).open(path)
 }
@@ -870,27 +1033,137 @@ mod tests {
         let dir = temp_dir("key");
         let file = dir.join("a.mp4");
         fs::write(&file, b"hello").unwrap();
-        let first = cache_key_for(&file).unwrap();
+        let first = cache_key_for(&file, false).unwrap();
         assert_eq!(first.len(), 16);
-        assert_eq!(first, cache_key_for(&file).unwrap());
+        assert_eq!(first, cache_key_for(&file, false).unwrap());
+        assert_ne!(first, cache_key_for(&file, true).unwrap());
 
         fs::write(&file, b"hello world").unwrap();
-        let second = cache_key_for(&file).unwrap();
+        let second = cache_key_for(&file, false).unwrap();
         assert_ne!(first, second);
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn slice_ready_requires_endlist() {
+    fn slice_ready_requires_endlist_and_segment() {
         let dir = temp_dir("ready");
-        fs::write(dir.join("index.m3u8"), "#EXTM3U\n#EXT-X-VERSION:3\n").unwrap();
-        assert!(!slice_ready(&dir));
         fs::write(
             dir.join("index.m3u8"),
-            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-ENDLIST\n",
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6.0,\nseg-00000.ts\n",
         )
         .unwrap();
+        assert!(!slice_ready(&dir));
+
+        fs::write(
+            dir.join("index.m3u8"),
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6.0,\nseg-00000.ts\n#EXT-X-ENDLIST\n",
+        )
+        .unwrap();
+        assert!(!slice_ready(&dir)); // 分片缺失
+
+        fs::write(dir.join("seg-00000.ts"), b"x").unwrap();
         assert!(slice_ready(&dir));
+
+        fs::write(dir.join("seg-00000.ts"), b"").unwrap();
+        assert!(!slice_ready(&dir)); // 空分片
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stop_finished_task_keeps_state() {
+        let task = Arc::new(Task::new(
+            "stop-done".into(),
+            PathBuf::from("a"),
+            PathBuf::new(),
+            "k".into(),
+        ));
+        task.set("done", Some(100.0), "done");
+        lock(registry())
+            .tasks
+            .insert("stop-done".into(), task.clone());
+
+        let view = stop_task("stop-done").unwrap();
+        assert_eq!(view["state"], json!("done"));
+        assert_eq!(view["message"], json!("done"));
+
+        lock(registry()).tasks.remove("stop-done");
+    }
+
+    #[test]
+    fn prune_removes_expired_finished_entries() {
+        let active = Arc::new(Task::new(
+            "prune-active".into(),
+            PathBuf::from("a"),
+            PathBuf::new(),
+            "k1".into(),
+        ));
+        active.set("running", None, "run");
+
+        let expired = Arc::new(Task::new(
+            "prune-expired".into(),
+            PathBuf::from("b"),
+            PathBuf::new(),
+            "k2".into(),
+        ));
+        expired.set("done", Some(100.0), "done");
+        {
+            let mut state = lock(&expired.state);
+            state.updated_ms = 0;
+        }
+
+        let recent = Arc::new(Task::new(
+            "prune-recent".into(),
+            PathBuf::from("c"),
+            PathBuf::new(),
+            "k3".into(),
+        ));
+        recent.set("failed", None, "failed");
+
+        let mut reg = lock(registry());
+        reg.tasks.insert("prune-active".into(), active);
+        reg.tasks.insert("prune-expired".into(), expired);
+        reg.tasks.insert("prune-recent".into(), recent);
+        prune_registry(&mut reg);
+
+        assert!(reg.tasks.contains_key("prune-active"));
+        assert!(!reg.tasks.contains_key("prune-expired"));
+        assert!(reg.tasks.contains_key("prune-recent"));
+
+        reg.tasks.remove("prune-active");
+        reg.tasks.remove("prune-recent");
+    }
+
+    #[test]
+    fn force_reuses_active_task_for_same_key() {
+        let dir = temp_dir("force");
+        let cfg = Config {
+            web_root: dir.join("web"),
+            ffmpeg: None,
+            ffprobe: None,
+            bind: "127.0.0.1".into(),
+            port: 1935,
+            max_jobs: 2,
+            ffmpeg_threads: 2,
+        };
+        let input = dir.join("a.mp4");
+        fs::write(&input, b"not a real video").unwrap();
+        let key = cache_key_for(&input, false).unwrap();
+        let task = Arc::new(Task::new(
+            "force-test".into(),
+            input.clone(),
+            cfg.media_dir(&key),
+            key.clone(),
+        ));
+        task.set("running", Some(1.0), "正在切片…");
+        lock(registry())
+            .tasks
+            .insert("force-test".into(), task.clone());
+
+        let got = ensure_slice(&cfg, &input, true, false).unwrap();
+        assert_eq!(got.id, "force-test");
+        assert!(Arc::ptr_eq(&got, &task));
+
+        lock(registry()).tasks.remove("force-test");
         let _ = fs::remove_dir_all(dir);
     }
 

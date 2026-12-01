@@ -39,3 +39,12 @@ dytes install web videoplayer --version 0.1.0 --no-init
   例如对 `packages.json` 做读改写重试或加锁）；
 - 修正 web 包导出路径，使下载目标与 `exports` 键一致；
 - `docs/usage.md` 的部署样例改成与实际安装产物一致。
+
+## 处理（2026-12-01）
+
+- 本仓 `video_web.yml` 的 concurrency 已改为固定组 `video-web-publish`
+  （`cancel-in-progress: false`），不同 tag 不再并发改写同一个 `packages.json`；
+  插件与 sidecar workflow 同样改为固定组。
+- “导出路径少 `assets/`”属于 dytes 安装器行为，需要在 dytes 侧修；本仓已确认
+  `web/dytes.json` 的键与实际产物一致。
+- 仍待运维：重新发布 `web-v0.1.1`，确认 `webs/packages.json` 出现 0.1.1。

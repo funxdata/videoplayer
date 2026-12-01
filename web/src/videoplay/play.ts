@@ -24,6 +24,10 @@ export type PlayDescriptor = {
   kind: PlayKind;
   player: "videojs";
   state: PlayState;
+  /** 返回的 url 是否由插件切片生成。 */
+  sliced: boolean;
+  /** true 表示当前是直通地址；大文件应改传服务器本地绝对路径。 */
+  requires_local_path: boolean;
   task?: string;
   progress?: number | null;
   cache_key?: string;
@@ -137,7 +141,15 @@ export async function requestPlay(
 export async function prepare(
   path: string,
   options: { force?: boolean; transcode?: boolean } = {},
-): Promise<{ task: string; state: string; url: string | null; message: string }> {
+): Promise<{
+  task: string | null;
+  state: string;
+  progress: number | null;
+  message: string;
+  url: string | null;
+  url_when_ready: string;
+  cache_key: string;
+}> {
   return callVideoplayPlugin("prepare", { path, ...options });
 }
 
@@ -149,14 +161,16 @@ export async function stopTask(id: string): Promise<TaskView> {
   return callVideoplayPlugin<TaskView>("stop", { id });
 }
 
-/** 等待切片任务结束；失败/停止时抛出错误。 */
+/** 等待切片任务结束；失败/停止时抛出错误，`shouldStop` 命中时返回 null。 */
 export async function waitForTask(
   id: string,
   onUpdate?: (task: TaskView) => void,
   timeoutMs = 30 * 60 * 1000,
-): Promise<TaskView> {
+  shouldStop?: () => boolean,
+): Promise<TaskView | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (shouldStop?.()) return null;
     const task = await getTask(id);
     onUpdate?.(task);
     if (task.state === "done") return task;
@@ -164,6 +178,7 @@ export async function waitForTask(
     if (task.state === "stopped") throw new Error("切片已停止");
     await sleep(500);
   }
+  if (shouldStop?.()) return null;
   throw new Error("切片超时");
 }
 
@@ -186,14 +201,16 @@ export async function stopMedia(spec: string): Promise<MediaSession> {
   return callVideoplayPlugin<MediaSession>("media_stop", { id: spec });
 }
 
-/** 等待推流端接入并产出第一个 HLS 播放列表。 */
+/** 等待推流端接入并产出第一个 HLS 播放列表；`shouldStop` 命中时返回 null。 */
 export async function waitForMediaReady(
   spec: string,
   onUpdate?: (session: MediaSession) => void,
   timeoutMs = 5 * 60 * 1000,
-): Promise<MediaSession> {
+  shouldStop?: () => boolean,
+): Promise<MediaSession | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (shouldStop?.()) return null;
     const session = await mediaStatus(spec);
     onUpdate?.(session);
     if (session.state === "failed") throw new Error(`推流接收失败：${session.message}`);
@@ -201,6 +218,7 @@ export async function waitForMediaReady(
     if (session.hls_ready) return session;
     await sleep(500);
   }
+  if (shouldStop?.()) return null;
   throw new Error("等待推流超时");
 }
 
@@ -260,11 +278,16 @@ export function createVideoPlayer(mount: HTMLElement): VideoPlayerHandle {
         const percent =
           descriptor.progress == null ? "" : ` ${Math.round(descriptor.progress)}%`;
         onStatus?.(`正在切片${percent}…`);
-        await waitForTask(descriptor.task, (task) => {
-          const p = task.progress == null ? "" : ` ${Math.round(task.progress)}%`;
-          onStatus?.(`正在切片${p}…`);
-        });
-        if (current !== sequence) return;
+        const task = await waitForTask(
+          descriptor.task,
+          (currentTask) => {
+            const p = currentTask.progress == null ? "" : ` ${Math.round(currentTask.progress)}%`;
+            onStatus?.(`正在切片${p}…`);
+          },
+          undefined,
+          () => current !== sequence,
+        );
+        if (current !== sequence || task === null) return;
         descriptor = await requestPlay(src, {
           poster: options.poster,
           mime: options.mime,

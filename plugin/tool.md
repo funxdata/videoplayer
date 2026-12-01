@@ -4,26 +4,36 @@
 
 ##### 1. 安装 / 放置 ffmpeg
 
-推荐把 ffmpeg 作为随包 sidecar：
+推荐直接通过 dytes 安装，`ffmpeg_sidecar` 会作为 `videoplay_plugin` 的
+`dependencies-sys` 自动就位：
+
+```bash
+dytes install sys videoplay_plugin
+```
+
+安装后的运行目录：
 
 ```
 <cyctron 运行目录>/
-├── bin/
-│   ├── ffmpeg.exe
-│   └── ffprobe.exe
+├── bin/                       ← 兼容手工部署的旧位置
 ├── libary/
-│   └── videoplay_plugin.dll
+│   ├── videoplay_plugin.dll
+│   ├── ffmpeg.exe             ← ffmpeg_sidecar（Linux/macOS 无 .exe）
+│   ├── ffprobe.exe
+│   └── ffmpeg_sidecar/        ← sidecar 包清单
 └── web/
 ```
 
-也可以放在 `<运行目录>/libary/bin/`，或通过环境变量指定：
+也可以手工放到 `<运行目录>/bin/`、`libary/`、`libary/bin/`，或通过环境变量指定：
 
 ```bash
 VIDEOPLAY_FFMPEG=D:/tools/ffmpeg.exe
 VIDEOPLAY_FFPROBE=D:/tools/ffprobe.exe
 ```
 
-Windows 构建可从 <https://www.gyan.dev/ffmpeg/builds/> 获取；Linux 使用包管理器安装即可（`sudo apt install ffmpeg`）。
+`ffmpeg_sidecar` 固定 FFmpeg 6.1.1（GPL，含 libx264），产物来源与 SHA-256 见
+[`ffmpeg_sidecar/versions.json`](../ffmpeg_sidecar/versions.json)；
+macOS 为 arm64 + x86_64 的 universal2。
 
 ##### 2. 本地文件切片
 
@@ -59,6 +69,7 @@ cd web && deno check src/app.ts
 
 curl -X POST http://127.0.0.1:44944/videoplay_plugin \
   -H "FFI-Symbol: health" -d '{}'
+# 期望 capabilities.ffmpeg=true，missing=[]
 ```
 
 完整接口见 [../docs/plugin-api.md](../docs/plugin-api.md)，流媒体链路见 [../docs/streaming.md](../docs/streaming.md)。

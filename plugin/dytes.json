@@ -1,6 +1,9 @@
 {
   "author": "funxdata",
   "description": "videoplay_plugin package",
+  "dependencies-sys": {
+    "ffmpeg_sidecar": "^6.1.1"
+  },
   "name": "videoplay_plugin",
   "platform-exports": {
     "windows": {
@@ -15,5 +18,5 @@
   },
   "type": "sys",
   "uuid": "4d10d761-c493-4fbf-9aa3-480a51af12d9",
-  "version": "0.1.1"
+  "version": "0.1.3"
 }

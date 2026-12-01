@@ -8,6 +8,7 @@
 |---|---|---|
 | `web/` | `web` | 页面与播放器 UI（Deno + Video.js），由 cyctron 作为静态资源托管 |
 | `plugin/` | `sys` | `videoplay_plugin`，Rust cdylib，经 cyctron libary 机制提供播放控制、切片与推流接收能力 |
+| `ffmpeg_sidecar/` | `sys` | 随包提供三平台 ffmpeg/ffprobe；由 `videoplay_plugin` 的 `dependencies-sys` 自动安装 |
 
 > **不使用 nginx / SRS**。媒体内核是随包携带的 ffmpeg，由插件以子进程管理；HLS 产物写入 `web/`，由 cyctron 静态托管。
 
@@ -18,10 +19,11 @@
 | [usage.md](./usage.md) | **使用说明**：构建、部署、页面操作、HTTP API、配置、发布与排查 |
 | [requirements.md](./requirements.md) | 核心需求：背景、目标、功能/非功能需求、验收标准、范围外 |
 | [architecture.md](./architecture.md) | 总体架构、调用链、进程/线程模型、部署与打包 |
-| [plugin-api.md](./plugin-api.md) | `videoplay_plugin` 的 libary v2 C ABI 与 HTTP 接口契约 |
+| [plugin-api.md](./plugin-api.md) | `videoplay_plugin` 的普通 2 参数 C ABI 与 HTTP 接口契约 |
 | [streaming.md](./streaming.md) | 播放链路、RTMP/RTSP 输入，以及对 xiu / nginx-rtmp-module 的借鉴 |
 | [roadmap.md](./roadmap.md) | 里程碑、当前实现状态与后续工作 |
 | [stress-test.md](./stress-test.md) | 并发切片/快速切源/推流压力测试与低端机调优 |
+| [../ffmpeg_sidecar/](../ffmpeg_sidecar/) | ffmpeg/ffprobe sys 包：固定版本、平台产物与许可证 |
 
 ## 一句话架构
 
@@ -43,12 +45,13 @@ cd web && deno task pack && cd ..
 # 1. 构建插件
 cargo build --release --manifest-path plugin/Cargo.toml
 
-# 2. 放入 cyctron 的 libary 目录（Windows 示例）
+# 2. 放入 cyctron 的 libary 目录（Windows 示例；正式发布由 dytes 安装完成）
 cp plugin/target/release/videoplay_plugin.dll <cyctron>/libary/
 
-# 3. 放置 ffmpeg（二选一）
-#    a) 随包放置：<cyctron>/bin/ffmpeg.exe、<cyctron>/bin/ffprobe.exe
-#    b) 环境变量：VIDEOPLAY_FFMPEG=D:/tools/ffmpeg.exe
+# 3. ffmpeg：正常路径是 dytes 自动安装 sidecar
+#    dytes install sys videoplay_plugin   → libary/ffmpeg(.exe)、libary/ffprobe(.exe)
+#    手工调试也可以放到 libary/、bin/ 或 libary/bin/，或用环境变量：
+#    VIDEOPLAY_FFMPEG=D:/tools/ffmpeg.exe
 
 # 4. 启动 cyctron（在 cyctron 启动目录，通常为 .dytes/）
 ./cyctron.exe start -port 44944
@@ -77,8 +80,8 @@ curl -X POST http://127.0.0.1:44944/videoplay_plugin \
 .dytes/
 ├── cyctron.exe
 ├── libary/videoplay_plugin.dll
-├── bin/ffmpeg.exe
-├── bin/ffprobe.exe
+├── libary/ffmpeg.exe
+├── libary/ffprobe.exe
 ├── media-src/sample.mp4
 └── web/{index.html,assets}
 ```
@@ -121,4 +124,6 @@ curl -X POST http://127.0.0.1:44944/videoplay_plugin \
 
 > 插件句柄会被 cyctron 缓存：覆盖 DLL 后必须重启 cyctron 才会重新加载。
 >
-> **cyctron 版本要求**：本插件使用 libary v2 ABI（`<method>_<FFI-Symbol>_v2` + 输出缓冲区/长度参数），需要 cyctron **1.0.19+ / 当前 `sys/cyctron` 源码构建**。旧的 1.0.18 使用 v1 符号（无 `_v2`）和固定 64 KB 缓冲区，会返回 404 `Plugin Not Found`。
+> **cyctron 版本要求**：插件使用普通 2 参数 FFI（`post_play` 等，不带 `_v2`），
+> cyctron 1.0.18 可直接加载；1.0.19+ 硬编码 `_v2`，需要 cyctron 侧回退普通符号
+> （见本仓 issue 003）。

@@ -19,29 +19,50 @@ fn exe_name(tool: &str) -> String {
     }
 }
 
+/// 按优先级列出查找目录。
+///
+/// `libary/` 是 dytes 安装 sys 包时的平铺目标（例如 `libary/ffmpeg`），
+/// 因此必须排在 `libary/bin/` 之前；两者都保留以兼容手工部署。
+fn search_dirs(cwd: Option<&Path>, exe_dir: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for base in [cwd, exe_dir].into_iter().flatten() {
+        dirs.push(base.to_path_buf());
+        dirs.push(base.join("bin"));
+        dirs.push(base.join("tools"));
+        dirs.push(base.join("libary"));
+        dirs.push(base.join("libary").join("bin"));
+    }
+    dirs
+}
+
+/// dytes 下载的可执行文件默认没有执行位；找到后补一次 0755。
+#[cfg(unix)]
+pub fn ensure_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return;
+    };
+    let mode = metadata.permissions().mode();
+    if mode & 0o111 == 0 {
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o755));
+    }
+}
+
+#[cfg(not(unix))]
+pub fn ensure_executable(_path: &Path) {}
+
 /// 在若干候选目录和 PATH 中查找可执行文件。
 pub fn find_tool(tool: &str) -> Option<PathBuf> {
     let name = exe_name(tool);
+    let cwd = env::current_dir().ok();
+    let exe_dir = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
 
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = env::current_dir() {
-        dirs.push(cwd.clone());
-        dirs.push(cwd.join("bin"));
-        dirs.push(cwd.join("tools"));
-        dirs.push(cwd.join("libary").join("bin"));
-    }
-    if let Ok(exe) = env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            dirs.push(dir.to_path_buf());
-            dirs.push(dir.join("bin"));
-            dirs.push(dir.join("tools"));
-            dirs.push(dir.join("libary").join("bin"));
-        }
-    }
-
-    for dir in dirs {
+    for dir in search_dirs(cwd.as_deref(), exe_dir.as_deref()) {
         let candidate = dir.join(&name);
         if candidate.is_file() {
+            ensure_executable(&candidate);
             return Some(candidate);
         }
     }
@@ -150,11 +171,28 @@ pub fn rtmp_listen_command(
     cmd
 }
 
-/// RTSP/RTMP 拉流转 HLS。
+/// RTSP/RTMP/HTTP 拉流转 HLS。
+///
+/// 增加读超时与 HTTP 重连参数，网络抖动时让 ffmpeg 自己先尝试恢复；
+/// 会话级重试由 `jobs::run_session` 负责（issue 017）。
 pub fn pull_command(ffmpeg: &Path, src: &str, out_dir: &Path) -> Command {
     let mut cmd = base_command(ffmpeg);
-    if src.to_ascii_lowercase().starts_with("rtsp://") {
-        cmd.args(["-rtsp_transport", "tcp"]);
+    let lower = src.to_ascii_lowercase();
+    if lower.starts_with("rtsp://") {
+        cmd.args(["-rtsp_transport", "tcp", "-rw_timeout", "15000000"]);
+    } else if lower.starts_with("http://") || lower.starts_with("https://") {
+        cmd.args([
+            "-reconnect",
+            "1",
+            "-reconnect_streamed",
+            "1",
+            "-reconnect_delay_max",
+            "5",
+            "-rw_timeout",
+            "15000000",
+        ]);
+    } else {
+        cmd.args(["-rw_timeout", "15000000"]);
     }
     cmd.arg("-i").arg(src);
     cmd.args([
@@ -255,6 +293,23 @@ mod tests {
     }
 
     #[test]
+    fn search_dirs_include_dytes_libary() {
+        let dirs = search_dirs(Some(Path::new("/app")), Some(Path::new("/app/libary")));
+        assert!(dirs.contains(&PathBuf::from("/app/libary")));
+        assert!(dirs.contains(&PathBuf::from("/app/libary/bin")));
+        // libary 根目录用于 dytes sys 包的平铺安装，必须先于 libary/bin。
+        let root = dirs
+            .iter()
+            .position(|p| p == Path::new("/app/libary"))
+            .unwrap();
+        let nested = dirs
+            .iter()
+            .position(|p| p == Path::new("/app/libary/bin"))
+            .unwrap();
+        assert!(root < nested);
+    }
+
+    #[test]
     fn slice_command_defaults_to_copy() {
         let cmd = slice_command(
             Path::new("ffmpeg"),
@@ -307,6 +362,16 @@ mod tests {
         let cmd = pull_command(Path::new("ffmpeg"), "rtsp://cam/stream", Path::new("out"));
         let args = args_of(&cmd);
         assert!(args.windows(2).any(|w| w == ["-rtsp_transport", "tcp"]));
+        assert!(args.windows(2).any(|w| w == ["-rw_timeout", "15000000"]));
+    }
+
+    #[test]
+    fn pull_adds_reconnect_for_http() {
+        let cmd = pull_command(Path::new("ffmpeg"), "https://cdn/a.mp4", Path::new("out"));
+        let args = args_of(&cmd);
+        assert!(args.windows(2).any(|w| w == ["-reconnect", "1"]));
+        assert!(args.windows(2).any(|w| w == ["-reconnect_delay_max", "5"]));
+        assert!(args.windows(2).any(|w| w == ["-rw_timeout", "15000000"]));
     }
 
     #[test]

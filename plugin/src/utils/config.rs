@@ -13,7 +13,7 @@
 //! | `VIDEOPLAY_MAX_JOBS` | 同时运行的切片任务数 | `min(2, CPU 核数)` |
 //! | `VIDEOPLAY_FFMPEG_THREADS` | 转码时 ffmpeg 编码线程数 | `min(2, CPU 核数)` |
 
-use crate::ffmpeg;
+use crate::utils::ffmpeg;
 use std::env;
 use std::path::PathBuf;
 
@@ -39,12 +39,8 @@ impl Config {
             .or_else(|| env_path("CYCTRON_WEB_ROOT"))
             .unwrap_or_else(default_web_root);
 
-        let ffmpeg = env_path("VIDEOPLAY_FFMPEG")
-            .filter(|p| p.is_file() || p.components().count() == 1)
-            .or_else(|| ffmpeg::find_tool("ffmpeg"));
-        let ffprobe = env_path("VIDEOPLAY_FFPROBE")
-            .filter(|p| p.is_file() || p.components().count() == 1)
-            .or_else(|| ffmpeg::find_tool("ffprobe"));
+        let ffmpeg = resolve_tool("VIDEOPLAY_FFMPEG", "ffmpeg");
+        let ffprobe = resolve_tool("VIDEOPLAY_FFPROBE", "ffprobe");
 
         let bind = env::var("VIDEOPLAY_RTMP_BIND")
             .ok()
@@ -108,10 +104,28 @@ impl Config {
     }
 
     pub fn has_ffmpeg(&self) -> bool {
-        self.ffmpeg
-            .as_ref()
-            .is_some_and(|p| p.is_file() || p.components().count() == 1)
+        self.ffmpeg.is_some()
     }
+}
+
+/// 解析工具路径：环境变量优先，其次按目录/ PATH 探测。
+///
+/// 环境变量一旦设置，就必须是真实可执行文件（或能在搜索目录里找到的名字），
+/// 不做“找不到就悄悄回退到系统 PATH”的处理，避免掩盖配置错误（issue 012）。
+fn resolve_tool(env_name: &str, tool: &str) -> Option<PathBuf> {
+    if let Some(path) = env_path(env_name) {
+        if path.is_file() {
+            ffmpeg::ensure_executable(&path);
+            return Some(path);
+        }
+        if path.components().count() == 1 {
+            if let Some(found) = ffmpeg::find_tool(path.to_string_lossy().as_ref()) {
+                return Some(found);
+            }
+        }
+        return None;
+    }
+    ffmpeg::find_tool(tool)
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
