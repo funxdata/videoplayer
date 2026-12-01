@@ -1,0 +1,41 @@
+# 002 dytes 安装 videoplayer web 包失败，且 0.1.1 未进入线上索引
+
+- 级别：P1
+- 位置：`web/dytes.json`、发布索引 `webs/packages.json`
+- 状态：open
+
+## 现象 1：0.1.0 安装校验失败
+
+```bash
+dytes install web videoplayer --version 0.1.0 --no-init
+# 下载: webs/videoplayer/0.1.0/assets/videoplayer_app_0_1_0.js
+# 下载完成: .../web/videoplayer/videoplayer_app_0_1_0.js
+# 安装失败: 校验失败，已删除文件: .../web/videoplayer/assets/videoplayer_app_0_1_0.js
+#           No such file or directory
+```
+
+`dytes` 把导出文件写到了 `web/videoplayer/<文件名>`，校验却按清单键
+`assets/videoplayer_app_0_1_0.js` 查找，路径少了 `assets/` 一级。
+`dytes update` 在宿主项目里同样失败，`web/videoplayer/` 只留下部分文件。
+
+## 现象 2：0.1.1 已发布但索引没有
+
+- `git tag` 有 `v0.1.1`；
+- GitHub Actions `Video Web v0.1.1` 的 Publish 步骤成功；
+- 但 `dytes install web videoplayer --version 0.1.1` 报
+  `线上只有 0.1.0（无法满足声明版本）`。
+
+`v0.1.0` 与 `v0.1.1` 两个 tag 在同一分钟推送，两个 workflow 并发更新
+`webs/packages.json`，索引很可能被先完成的 0.1.0 覆盖。
+
+## 影响
+
+宿主项目无法通过 dytes 获得 web 包资源；只能改为在项目内手工复制
+`videojs.min.js` / `videojs.css`，与“使用 videoplayer 包”的预期不一致。
+
+## 建议
+
+- 重新发布 web 0.1.1（或修正发布 workflow，串行化同一包的索引更新，
+  例如对 `packages.json` 做读改写重试或加锁）；
+- 修正 web 包导出路径，使下载目标与 `exports` 键一致；
+- `docs/usage.md` 的部署样例改成与实际安装产物一致。
