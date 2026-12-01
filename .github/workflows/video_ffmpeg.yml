@@ -74,6 +74,8 @@ jobs:
           PY
 
       - name: Fetch ffmpeg sidecar
+        env:
+          PYTHONIOENCODING: utf-8
         run: python scripts/fetch_ffmpeg_sidecar.py --platform ${{ matrix.platform }}
 
       # ffmpeg-static 的 macOS 产物是单架构；脚本已用 lipo 合并为 universal2。

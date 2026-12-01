@@ -26,6 +26,13 @@ import time
 import urllib.request
 from pathlib import Path
 
+# Windows 控制台默认 cp1252，中文日志会抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "ffmpeg_sidecar" / "versions.json"
 DEFAULT_DEST = ROOT / "ffmpeg_sidecar" / "bin"
