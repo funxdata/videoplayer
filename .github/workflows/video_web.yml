@@ -1,10 +1,10 @@
 name: Video Web
 
 # 发布 web 包 videoplayer。
-#   git tag web-v0.1.0
-#   git push origin web-v0.1.0
+#   git tag web-v0.1.1
+#   git push origin web-v0.1.1
 #
-# 也可以用统一的 v0.1.0 tag 同时发布两个包；各工作流会分别校验自己的版本。
+# 也可以用统一的 v0.1.1 tag 同时发布两个包；各工作流会分别校验自己的版本。
 #
 # dytes Action 使用内置官方 S3 凭证，不需要在仓库里配置发布参数；
 # 版本以 web/dytes.json 为准，tag 只负责触发与版本校验。

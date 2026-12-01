@@ -38,7 +38,7 @@ cd web && deno task pack && cd ..
 └── web/
     ├── index.html
     └── assets/
-        └── videoplayer_app_0_1_0.js
+        └── videoplayer_app_0_1_1.js
 ```
 
 也可以不复制，直接用项目内 `.dytes/` 作为运行目录（已 gitignore）。
@@ -184,17 +184,17 @@ python scripts/stress_play.py --skip-rtmp
 
 | 包 | workflow | 发布 tag |
 |---|---|---|
-| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.0` 或 `v0.1.0` |
-| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.0` 或 `v0.1.0` |
+| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.1` 或 `v0.1.1` |
+| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.1` 或 `v0.1.1` |
 
 ```bash
 # 两个包一起发布
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 
 # 或单独发布
-git tag plugin-v0.1.0 && git push origin plugin-v0.1.0
-git tag web-v0.1.0 && git push origin web-v0.1.0
+git tag plugin-v0.1.1 && git push origin plugin-v0.1.1
+git tag web-v0.1.1 && git push origin web-v0.1.1
 ```
 
 Workflow 使用 `dytescn/dytes` Action 与内置官方凭证，不需要在仓库配置 S3 参数。

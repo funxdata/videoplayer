@@ -1,5 +1,7 @@
 //! 播放源分类与 MIME 推断。
 
+use std::path::Path;
+
 #[derive(Debug, PartialEq)]
 pub enum Source {
     /// http(s)/rtmp/rtsp 等由播放器或媒体内核直接处理。
@@ -20,6 +22,10 @@ pub fn classify(src: &str) -> Source {
     }
     if lower.starts_with("file://") || is_windows_abs(src) {
         return Source::Local(normalize_local(src));
+    }
+    // Unix 绝对路径与站内 URL 都以 `/` 开头；只有磁盘上真实存在的文件才算本地文件。
+    if cfg!(unix) && src.starts_with('/') && Path::new(src).is_file() {
+        return Source::Local(src.to_string());
     }
     Source::Site(normalize_site(src))
 }
@@ -120,6 +126,16 @@ mod tests {
             classify("file:///tmp/a.mp4"),
             Source::Local("/tmp/a.mp4".into())
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn classify_existing_unix_absolute_file() {
+        let path = std::env::temp_dir().join(format!("videoplay-src-{}", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let src = path.to_string_lossy().to_string();
+        assert_eq!(classify(&src), Source::Local(src.clone()));
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
