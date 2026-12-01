@@ -51,6 +51,8 @@ jobs:
 
       - name: Verify manifest versions
         shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           python - <<'PY'
           import json
@@ -60,15 +62,15 @@ jobs:
           lock = json.loads(Path("ffmpeg_sidecar/versions.json").read_text(encoding="utf-8"))
           if pkg["version"] != lock["package_version"]:
               raise SystemExit(
-                  f"dytes.json 版本 {pkg['version']} 与 versions.json.package_version "
-                  f"{lock['package_version']} 不一致"
+                  f"dytes.json version {pkg['version']} != "
+                  f"versions.json.package_version {lock['package_version']}"
               )
           if pkg["version"] != lock["ffmpeg_version"]:
               raise SystemExit(
-                  f"dytes.json 版本 {pkg['version']} 与 versions.json.ffmpeg_version "
-                  f"{lock['ffmpeg_version']} 不一致"
+                  f"dytes.json version {pkg['version']} != "
+                  f"versions.json.ffmpeg_version {lock['ffmpeg_version']}"
               )
-          print("版本一致:", pkg["version"])
+          print("versions ok:", pkg["version"])
           PY
 
       - name: Fetch ffmpeg sidecar
