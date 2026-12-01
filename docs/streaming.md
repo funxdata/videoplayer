@@ -34,7 +34,7 @@ videoplay_plugin
 | 媒体出口 | nginx/SRS 自己 HTTP 服务 | cyctron 静态文件路由 |
 | 适用场景 | 服务器长期运行的多路直播 | 本地播放器、单机推流/点播 |
 
-插件 ABI 只能返回 JSON（≤ 16 MB），不能直接转发视频字节；因此 HLS 文件必须落到 cyctron 的静态目录。这是选择“插件管理 ffmpeg + cyctron 静态托管”的根本原因。
+插件 ABI 只能返回 JSON（≤ 1 MiB），不能直接转发视频字节；因此 HLS 文件必须落到 cyctron 的静态目录。这是选择“插件管理 ffmpeg + cyctron 静态托管”的根本原因。
 
 ## 3. 借鉴了哪些部分
 

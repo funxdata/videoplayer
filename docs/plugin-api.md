@@ -1,7 +1,7 @@
 # videoplay_plugin 接口契约
 
-插件使用普通 2 参数 FFI（与 cyctron 1.0.18、官方 `rust_demo` 模板一致）：
-`post_play(json_in, json_out)`，`json_out` 是宿主提供的 1 MiB 缓冲区。
+插件使用普通 2 参数 FFI（cyctron 1.0.21+ 官方 ABI）：
+`post_play(json_in, json_out)`，`json_out` 是宿主提供的缓冲区（cyctron 1.0.22+ 为 1 MiB）。
 实现入口在 `plugin/src/player/ffi.rs`，组件在 `plugin/src/utils/`；
 构建产物：`videoplay_plugin.dll` / `libvideoplay_plugin.so` / `libvideoplay_plugin.dylib`。
 
@@ -18,8 +18,9 @@ FFI-Symbol: <接口名>
 cyctron 将 `FFI-Symbol: play` 映射为普通导出符号 `post_play`
 （`<method>_<symbol>`，不带 `_v2`）。缺省 `FFI-Symbol` 为 `test`（本插件不提供 `test`）。
 
-> cyctron 1.0.19+ 目前硬编码 `_v2` 后缀；需要 cyctron 侧支持回退普通符号，
-> 见本仓 issue 003（跨库需求，不在本仓修改 cyctron）。
+> cyctron 1.0.21 起 HTTP/WS/SSE 统一调用无 `_v2` 的普通两参数符号，与本插件一致。
+> 1.0.19 / 1.0.20 曾硬编码 `_v2` 五参数 ABI，不兼容本插件；请使用 **cyctron ≥ 1.0.22**
+> （输出缓冲 1 MiB；1.0.21 为 64 KiB）。
 
 | 接口 | 导出符号（POST / GET） | 说明 |
 |---|---|---|
@@ -39,7 +40,7 @@ cyctron 将 `FFI-Symbol: play` 映射为普通导出符号 `post_play`
 ```c
 int post_<interface>(
     const char *json_in,   // NUL 结尾的 UTF-8 JSON，可为 NULL
-    char *json_out         // 宿主提供的 1 MiB 缓冲区，插件写入 NUL 结尾 JSON
+    char *json_out         // 宿主缓冲区（cyctron 1.0.22+ 为 1 MiB），写入 NUL 结尾 JSON
 );
 ```
 
@@ -48,14 +49,15 @@ int post_<interface>(
 
 | 返回值 | 含义 |
 |---|---|
-| `0` | 成功，`*json_out_len` 为 JSON 长度 |
-| `-1001` | 输出不足，`*json_out_len` 为所需长度，宿主扩容至多 16 MB 后重试一次 |
-| 其他负值 | 失败，cyctron 返回 HTTP 404 `Plugin Not Found` |
+| `0` | 成功，已写入 NUL 结尾 JSON |
+| `-1` | `json_out` 为空，未写入 |
+| `-2` | 输出超过缓冲区，未写入（cyctron 统一返回 404） |
+| 其他非 0 | 失败，cyctron 返回 HTTP 404 `Plugin Not Found` |
 
 实现约定：
 
 - 入参为空/非法 JSON 时按“无参数”处理，不 panic；
-- 输出以 `\0` 结尾（不计入 `json_out_len`）；
+- 输出以 `\0` 结尾；
 - 所有业务错误都放在 JSON 里，返回 `0`；
 - 插件内部用 `catch_unwind` 兜底，避免 panic 穿越 FFI 边界。
 
@@ -106,7 +108,7 @@ FFI-Symbol: health
   "interface": "health",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "abi": "v1",
     "arch": "x86_64",
     "interfaces": [
@@ -404,7 +406,7 @@ ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/demo \
   "interface": "info",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "abi": "v1",
     "endpoint": "/videoplay_plugin",
     "docs": ["docs/plugin-api.md", "docs/streaming.md"],
@@ -459,7 +461,7 @@ player.src({ src: body.data.url, type: body.data.mime });
 
 - HTTP 契约版本在 `health.data.abi` 中固定为 `v1`（普通 2 参数接口）；
 - 插件只导出普通符号（`post_play` 等），不提供 `_v2` 后缀；
-- cyctron 1.0.18 可直接调用；cyctron 1.0.19+ 需在 cyctron 侧回退普通符号，
-  见本仓 issue 003；
+- 要求 cyctron ≥ 1.0.22（普通两参数 ABI + 1 MiB 输出缓冲）；1.0.21 可运行但缓冲仅 64 KiB，
+  1.0.19 / 1.0.20 只调用 `_v2` 符号，不兼容；
 - 新增接口只增加 `FFI-Symbol` 与导出符号，不改变既有签名；
 - 破坏性变更需同步更新本文档与 `web/` 调用方，并提升包版本。

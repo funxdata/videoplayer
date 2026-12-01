@@ -1,11 +1,13 @@
 //! 普通 2 参数 FFI 的 JSON 编解码组件。
 //!
-//! cyctron 调用插件时提供 1 MiB 输出缓冲区；插件必须写入以 `\0` 结尾的 JSON。
+//! cyctron 1.0.22+ 调用插件时提供 1 MiB 输出缓冲区（1.0.21 及更早为 64 KiB）；
+//! 插件必须写入以 `\0` 结尾的 JSON。
 
 use serde_json::{Value, json};
 use std::ffi::{CStr, c_char};
 
-/// cyctron v1（普通接口）提供给插件的输出缓冲区大小。
+/// cyctron（普通接口）提供给插件的输出缓冲区大小；本插件要求 cyctron >= 1.0.22。
+/// 1.0.21 及更早只有 64 KiB，若需兼容旧宿主，单次响应应控制在 64 KiB 以内。
 pub const MAX_OUTPUT_LEN: usize = 1024 * 1024;
 
 /// 读取以 NUL 结尾的 JSON；NULL/空串按“无参数”处理。

@@ -125,12 +125,17 @@ media_start {stream:"cam01", mode:"pull", src:"rtsp://..."}
 int fn(const char *json_in, char *json_out);
 ```
 
-- 输出缓冲区由宿主提供（1 MiB），插件写入 NUL 结尾 JSON，成功返回 `0`；
+- 输出缓冲区由宿主提供（cyctron 1.0.22+ 为 1 MiB），插件写入 NUL 结尾 JSON，成功返回 `0`；
 - 入参为 UTF-8 JSON，可为 `NULL`；query string 优先于 body；
 - 插件保持无全局有害状态；`static` 状态可跨调用保留。
 
-> cyctron 1.0.19+ 目前硬编码 `_v2` 后缀，需要 cyctron 侧支持回退普通符号，
-> 见本仓 issue 003；本仓不直接修改 cyctron。
+> cyctron 1.0.21 起统一调用无 `_v2` 的普通两参数符号；1.0.22 将输出缓冲从
+> 64 KiB 提升到 1 MiB。本插件要求 **cyctron ≥ 1.0.22**；1.0.19 / 1.0.20 的
+> `_v2` 五参数 ABI 不兼容。
+>
+> cyctron 1.0.20+ 默认只接受 loopback Host/Origin，局域网访问需显式
+> `start -host 0.0.0.0` 并建议同时配置 `-token`；前端与 `web/dev_server.ts`
+> 已支持通过 `?token=` / `CYCTRON_TOKEN` 携带令牌。
 
 完整契约见 [plugin-api.md](./plugin-api.md)。
 
@@ -199,4 +204,4 @@ plugin/src/
 | `port_in_use` | 端口已有活跃推流会话 | 换端口或先 `media_stop` |
 | 视频黑屏但接口成功 | 编码不兼容或 CORS | 使用 `transcode:true`；推流端改为 H.264/AAC |
 | 推流状态 stopped | 推流端断开，ffmpeg 退出 | 重新推流或重新 `media_start` |
-| 输出过大 | 单次响应超限 | 媒体不走 ABI，仅返回描述；单次 ≤ 16 MB |
+| 输出过大 | 单次响应超限 | 媒体不走 ABI，仅返回描述；单次 ≤ 1 MiB（cyctron 1.0.22+） |

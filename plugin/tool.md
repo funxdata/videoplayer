@@ -2,6 +2,10 @@
 
 本项目**不使用 nginx / SRS**。媒体处理由 `videoplay_plugin` 管理的 ffmpeg 子进程完成，HLS 产物写入 cyctron 静态根目录（`web/`）。
 
+> 插件使用普通两参数 C ABI，要求 **cyctron ≥ 1.0.22**（1.0.21 输出缓冲仅
+> 64 KiB；1.0.19 / 1.0.20 的 `_v2` ABI 不兼容）。cyctron 1.0.20+ 默认仅监听
+> loopback，局域网访问需 `start -host 0.0.0.0 -token <token>`。
+
 ##### 1. 安装 / 放置 ffmpeg
 
 推荐直接通过 dytes 安装，`ffmpeg_sidecar` 会作为 `videoplay_plugin` 的

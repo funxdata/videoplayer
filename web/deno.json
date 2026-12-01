@@ -1,7 +1,7 @@
 
 {
     "name": "videoplayer",
-    "version": "0.1.2",
+    "version": "0.1.4",
     "exports": {
         ".": "./src/app.ts"
     },

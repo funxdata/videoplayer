@@ -1,13 +1,16 @@
 //! videoplay_plugin 的 FFI 入口。
 //!
-//! 使用普通 2 参数接口（与 cyctron 1.0.18 / 官方 rust_demo 模板一致）：
+//! 使用普通 2 参数接口（与 cyctron 1.0.21+ / 官方 rust_demo 模板一致）：
 //!
 //! ```c
 //! int fn(const char *json_in, char *json_out);
 //! ```
 //!
-//! `json_out` 由宿主提供（1 MiB），插件直接写入以 `\0` 结尾的 JSON；
-//! 不再导出 `_v2` 符号。
+//! cyctron 1.0.21 起 HTTP/WS/SSE 统一调用无 `_v2` 的普通符号；
+//! 1.0.22 起 `json_out` 为 1 MiB（1.0.21 为 64 KiB）。
+//! 插件直接写入以 `\0` 结尾的 JSON，并保证不超过缓冲区。
+//!
+//! 注意：cyctron 1.0.19 / 1.0.20 曾只调用 `_v2` 五参数符号，与本插件不兼容。
 
 use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};

@@ -89,13 +89,46 @@ export function cyctronBase(): string {
   return (queryBase || globalBase).replace(/\/+$/, "");
 }
 
+/**
+ * cyctron 访问令牌（1.0.20+ 的 `-token` / `CYCTRON_TOKEN`）。
+ *
+ * 页面通过 `?token=` 或 `globalThis.CYCTRON_TOKEN` 提供；同源部署时可直接
+ * 打开 `http://127.0.0.1:44944/?token=...`，代理部署时由 dev_server 注入。
+ */
+export function cyctronToken(): string {
+  const globalToken =
+    (globalThis as { CYCTRON_TOKEN?: string }).CYCTRON_TOKEN ?? "";
+  let queryToken = "";
+  try {
+    queryToken = new URLSearchParams(location.search).get("token") ?? "";
+  } catch {
+    // 非浏览器环境（测试）忽略。
+  }
+  return queryToken || globalToken;
+}
+
+function withToken(url: string, token: string): string {
+  const hashIndex = url.indexOf("#");
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : "";
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const separator = base.includes("?") ? "&" : "?";
+  return `${base}${separator}token=${encodeURIComponent(token)}${hash}`;
+}
+
 /** 把插件返回的相对地址解析到 cyctron 基址（供 deno task view 跨端口调试）。 */
 export function resolvePluginUrl(url: string | null | undefined): string | null {
   if (!url) return null;
+  // 外部绝对地址（远程 m3u8/mp4、CDN）不属于 cyctron，不能附上 token。
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("//")) return url;
   const base = cyctronBase();
-  if (!base) return url;
-  return url.startsWith("/") ? `${base}${url}` : `${base}/${url}`;
+  const resolved = base
+    ? url.startsWith("/")
+      ? `${base}${url}`
+      : `${base}/${url}`
+    : url;
+  const token = cyctronToken();
+  // HLS 分片由 Video.js 直接请求，无法附加请求头，只能把 token 放进 query。
+  return token ? withToken(resolved, token) : resolved;
 }
 
 /** 调用插件接口；失败时抛出带可读 message 的 Error。 */
@@ -103,12 +136,16 @@ export async function callVideoplayPlugin<T>(
   symbol: string,
   payload?: unknown,
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "FFI-Symbol": symbol,
+  };
+  const token = cyctronToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   const res = await fetch(`${cyctronBase()}${PLUGIN_PATH}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "FFI-Symbol": symbol,
-    },
+    headers,
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
 

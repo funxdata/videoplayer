@@ -48,7 +48,7 @@ cd web && deno task pack && cd ..
 └── web/
     ├── index.html
     └── assets/
-        └── videoplayer_app_0_1_2.js
+        └── videoplayer_app_0_1_4.js
 ```
 
 手工部署时也可以把 ffmpeg/ffprobe 放进 `bin/` 或 `libary/bin/`；
@@ -77,8 +77,10 @@ http://127.0.0.1:44944/
 ```
 
 覆盖 DLL 后必须重启 cyctron（句柄缓存）。插件使用普通 2 参数接口
-（`post_play` 等，不带 `_v2`）：cyctron 1.0.18 可直接加载；1.0.19+ 需要在
-cyctron 侧回退普通符号（见 issue 003）。
+（`post_play` 等，不带 `_v2`）：要求 cyctron ≥ 1.0.22（1.0.21 也可运行，
+但输出缓冲只有 64 KiB；1.0.19 / 1.0.20 不兼容）。cyctron 1.0.20+ 默认只监听
+loopback，局域网访问需加 `-host 0.0.0.0`，并建议同时用 `-token` 或
+`CYCTRON_TOKEN` 开启鉴权。
 
 ## 4. 页面使用
 
@@ -134,6 +136,22 @@ http://127.0.0.1:8864/?src=D:/video/a.mp4
 `deno task view` 使用 `web/dev_server.ts`，把 `/videoplay_plugin`、`/media/*`、`/live/*`
 代理到 cyctron，避免跨端口 Origin 403。原生 toolkit 服务器用 `deno task view:toolkit`。
 
+cyctron 1.0.20+ 默认只监听 loopback；需要局域网访问时用 `-host 0.0.0.0`，
+并建议同时开启 token。cyctron 与前端代理使用同一个 `CYCTRON_TOKEN`：
+
+```bash
+# 终端 1
+cd .dytes && ./cyctron.exe start -host 0.0.0.0 -token secret
+
+# 终端 2
+cd web && CYCTRON_TOKEN=secret deno task view
+```
+
+直接访问 cyctron 页面时，把 token 放在页面 URL：
+`http://127.0.0.1:44944/?token=secret&src=D:/video/a.mp4`。前端会把 token
+带到插件请求（`Authorization: Bearer`）与本地 HLS 地址（`?token=`）；
+外部绝对媒体地址不会附加 token。
+
 ## 5. HTTP API
 
 ```bash
@@ -182,6 +200,7 @@ curl -X POST $BASE/videoplay_plugin \
 | `VIDEOPLAY_RTMP_PORT` | RTMP 端口 | `1935` |
 | `VIDEOPLAY_MAX_JOBS` | 切片并发数 | `min(2, CPU 核数)` |
 | `VIDEOPLAY_FFMPEG_THREADS` | 转码编码线程数 | `min(2, CPU 核数)` |
+| `CYCTRON_TOKEN` | `deno task view` 代理注入的 cyctron token | 空（不鉴权） |
 
 低端机建议 `VIDEOPLAY_MAX_JOBS=1`、`VIDEOPLAY_FFMPEG_THREADS=1`，详见 [stress-test.md](./stress-test.md)。
 
@@ -200,16 +219,16 @@ python scripts/stress_play.py --skip-rtmp
 | 包 | workflow | 发布 tag |
 |---|---|---|
 | `ffmpeg_sidecar/`（sys） | `.github/workflows/video_ffmpeg.yml` | `ffmpeg-v6.1.1` |
-| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.3` |
-| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.2` |
+| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.4` |
+| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.4` |
 
 ```bash
 # 先发布 ffmpeg sidecar，再发布依赖它的插件
 git tag ffmpeg-v6.1.1 && git push origin ffmpeg-v6.1.1
-git tag plugin-v0.1.3 && git push origin plugin-v0.1.3
+git tag plugin-v0.1.4 && git push origin plugin-v0.1.4
 
-# 前端单独发布（当前版本 0.1.2）
-git tag web-v0.1.2 && git push origin web-v0.1.2
+# 前端单独发布（当前版本 0.1.4）
+git tag web-v0.1.4 && git push origin web-v0.1.4
 ```
 
 `ffmpeg_sidecar` 的产物由 `scripts/fetch_ffmpeg_sidecar.py` 从固定 release 下载并校验 SHA-256；
@@ -231,7 +250,7 @@ dytes publish --dir web
 
 | 现象 | 处理 |
 |---|---|
-| `Plugin Not Found` | 检查 `libary/videoplay_plugin.dll`、`FFI-Symbol`，重启 cyctron；插件使用普通 2 参数接口（`post_play`），1.0.19+ 需 cyctron 回退普通符号（issue 003） |
+| `Plugin Not Found` | 检查 `libary/videoplay_plugin.dll`、`FFI-Symbol`，重启 cyctron；插件使用普通 2 参数接口（`post_play`），需要 cyctron ≥ 1.0.22（1.0.19 / 1.0.20 的 `_v2` ABI 不兼容） |
 | `ffmpeg_not_found` / health `missing` | 执行 `dytes install sys videoplay_plugin` 安装 `ffmpeg_sidecar`，或设置 `VIDEOPLAY_FFMPEG`；确认 `libary/ffmpeg` 有执行位 |
 | `file_not_found` | 使用本地绝对路径；确认文件存在 |
 | `port_in_use` | RTMP 端口已有活跃会话，换端口或先 `media_stop` |

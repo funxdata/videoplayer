@@ -125,5 +125,9 @@ curl -X POST http://127.0.0.1:44944/videoplay_plugin \
 > 插件句柄会被 cyctron 缓存：覆盖 DLL 后必须重启 cyctron 才会重新加载。
 >
 > **cyctron 版本要求**：插件使用普通 2 参数 FFI（`post_play` 等，不带 `_v2`），
-> cyctron 1.0.18 可直接加载；1.0.19+ 硬编码 `_v2`，需要 cyctron 侧回退普通符号
-> （见本仓 issue 003）。
+> 要求 cyctron ≥ 1.0.22（1.0.21 可运行但输出缓冲仅 64 KiB；1.0.19 / 1.0.20
+> 只调用 `_v2` 符号，不兼容）。
+>
+> cyctron 1.0.20+ 默认只监听 loopback 并校验 Host/Origin；局域网访问需
+> `start -host 0.0.0.0` 并建议同时配置 `-token`。页面可用 `?token=`、
+> `dev_server.ts` 可用 `CYCTRON_TOKEN` 携带令牌。

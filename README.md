@@ -31,4 +31,8 @@ cargo build --release --manifest-path plugin/Cargo.toml
 # 启动 cyctron 后打开 http://127.0.0.1:44944/?src=D:/video/a.mp4
 ```
 
+> 插件使用 cyctron 1.0.21+ 的普通两参数 ABI，要求 **cyctron ≥ 1.0.22**
+> （1.0.21 输出缓冲仅 64 KiB；1.0.19 / 1.0.20 的 `_v2` ABI 不兼容）。
+> 局域网访问需 `start -host 0.0.0.0`，建议同时配置 `-token`。
+
 使用说明：[docs/usage.md](./docs/usage.md)；文档索引：[docs/README.md](./docs/README.md)。
