@@ -149,6 +149,9 @@ web/live/
 # local dytes runtime
 .dytes/
 
+# local agent config / skills
+.reasonix/
+
 # local test media
 /testvideo/
 
