@@ -1,0 +1,22 @@
+
+{
+    "name": "videoplayer",
+    "version": "0.1.0",
+    "exports": {
+        ".": "./src/app.ts"
+    },
+    "tasks": {
+        "view": "deno run --allow-net --allow-read --allow-env dev_server.ts",
+        "view:toolkit": "deno run --allow-net --allow-read --allow-write --allow-run --allow-env --allow-ffi --allow-sys jsr:@funxdata/toolkit/view",
+        "pack":"deno run --allow-net --allow-read --allow-write --allow-run --allow-env --allow-ffi --allow-sys jsr:@funxdata/toolkit/pack src/app.ts",
+        "screen": "deno run --allow-net --allow-read --allow-run --allow-env --allow-ffi --allow-sys jsr:@funxdata/toolkit/screen"
+    },
+    "imports": {
+        "@funxdata/toolkit": "jsr:@funxdata/funxdata@^0.1.36",
+        "@tailwindcss/oxide": "npm:@tailwindcss/oxide@4.1.14"
+    },
+    "compilerOptions": {
+      "lib": ["dom", "dom.iterable", "esnext","deno.ns"]
+    },
+    "nodeModulesDir": "auto"
+}

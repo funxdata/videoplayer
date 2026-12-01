@@ -1,0 +1,15 @@
+{
+  "author": "funxdata",
+  "description": "videoplayer package",
+  "exports": {
+    "./index.html": "index.html",
+    "./assets/videoplayer_app_0_1_0.js": "assets/videoplayer_app_0_1_0.js",
+    "./assets/videojs.min.js": "assets/videojs.min.js",
+    "./assets/css/base.css": "assets/css/base.css",
+    "./assets/css/videojs.css": "assets/css/videojs.css"
+  },
+  "name": "videoplayer",
+  "type": "web",
+  "uuid": "6e154728-debd-48ec-95c4-bf6714a18eea",
+  "version": "0.1.0"
+}

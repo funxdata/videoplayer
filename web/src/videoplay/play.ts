@@ -1,0 +1,300 @@
+/**
+ * cyctron + videoplay_plugin 的前端调用封装。
+ *
+ * 调用链：本模块 --HTTP--> cyctron(/videoplay_plugin) --C ABI--> videoplay_plugin
+ * 接口契约见 docs/plugin-api.md。
+ */
+
+export type PlayKind =
+  | "hls"
+  | "mp4"
+  | "webm"
+  | "ogg"
+  | "flv"
+  | "ts"
+  | "unknown";
+
+export type PlayState = "ready" | "preparing";
+
+export type PlayDescriptor = {
+  src: string;
+  /** 切片准备中时为 null，准备完成后由插件返回 HLS URL。 */
+  url: string | null;
+  mime: string;
+  kind: PlayKind;
+  player: "videojs";
+  state: PlayState;
+  task?: string;
+  progress?: number | null;
+  cache_key?: string;
+  message?: string;
+  poster?: string;
+};
+
+export type TaskView = {
+  id: string;
+  state: "queued" | "running" | "done" | "failed" | "stopped" | "stopping";
+  progress: number | null;
+  message: string;
+  url: string | null;
+  input: string;
+  cache_key: string;
+  updated_at: number;
+};
+
+export type MediaSession = {
+  id: string;
+  app: string;
+  stream: string;
+  mode: "push" | "pull";
+  src: string | null;
+  bind: string;
+  port: number;
+  rtmp_url: string | null;
+  hls_url: string;
+  state: "queued" | "running" | "stopped" | "failed" | "stopping";
+  message: string;
+  hls_ready: boolean;
+  updated_at: number;
+};
+
+type PluginEnvelope<T> = {
+  ok: boolean;
+  method: string;
+  interface: string;
+  data?: T;
+  error?: string;
+  message?: string;
+};
+
+declare const videojs: any;
+
+const PLUGIN_PATH = "/videoplay_plugin";
+const VIDEO_ELEMENT_ID = "funx-video";
+
+/** cyctron 基址；默认同源，可用 globalThis.CYCTRON_BASE 或 ?cyctron= 覆盖。 */
+export function cyctronBase(): string {
+  const globalBase =
+    (globalThis as { CYCTRON_BASE?: string }).CYCTRON_BASE ?? "";
+  let queryBase = "";
+  try {
+    queryBase = new URLSearchParams(location.search).get("cyctron") ?? "";
+  } catch {
+    // 非浏览器环境（测试）忽略。
+  }
+  return (queryBase || globalBase).replace(/\/+$/, "");
+}
+
+/** 把插件返回的相对地址解析到 cyctron 基址（供 deno task view 跨端口调试）。 */
+export function resolvePluginUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("//")) return url;
+  const base = cyctronBase();
+  if (!base) return url;
+  return url.startsWith("/") ? `${base}${url}` : `${base}/${url}`;
+}
+
+/** 调用插件接口；失败时抛出带可读 message 的 Error。 */
+export async function callVideoplayPlugin<T>(
+  symbol: string,
+  payload?: unknown,
+): Promise<T> {
+  const res = await fetch(`${cyctronBase()}${PLUGIN_PATH}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "FFI-Symbol": symbol,
+    },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+
+  const text = await res.text();
+  let body: PluginEnvelope<T>;
+  try {
+    body = JSON.parse(text) as PluginEnvelope<T>;
+  } catch {
+    throw new Error(`cyctron 返回非 JSON（HTTP ${res.status}）`);
+  }
+
+  if (!res.ok) {
+    throw new Error(`cyctron HTTP ${res.status}：${text.slice(0, 200)}`);
+  }
+  if (!body.ok || body.data === undefined) {
+    throw new Error(body.message ?? body.error ?? "插件调用失败");
+  }
+  return body.data;
+}
+
+/** 请求播放描述（校验源并下发可播放 URL；本地文件会自动开始切片）。 */
+export async function requestPlay(
+  src: string,
+  options: { poster?: string; mime?: string; transcode?: boolean } = {},
+): Promise<PlayDescriptor> {
+  return callVideoplayPlugin<PlayDescriptor>("play", { src, ...options });
+}
+
+/** 显式创建本地切片任务。 */
+export async function prepare(
+  path: string,
+  options: { force?: boolean; transcode?: boolean } = {},
+): Promise<{ task: string; state: string; url: string | null; message: string }> {
+  return callVideoplayPlugin("prepare", { path, ...options });
+}
+
+export async function getTask(id: string): Promise<TaskView> {
+  return callVideoplayPlugin<TaskView>("task", { id });
+}
+
+export async function stopTask(id: string): Promise<TaskView> {
+  return callVideoplayPlugin<TaskView>("stop", { id });
+}
+
+/** 等待切片任务结束；失败/停止时抛出错误。 */
+export async function waitForTask(
+  id: string,
+  onUpdate?: (task: TaskView) => void,
+  timeoutMs = 30 * 60 * 1000,
+): Promise<TaskView> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const task = await getTask(id);
+    onUpdate?.(task);
+    if (task.state === "done") return task;
+    if (task.state === "failed") throw new Error(`切片失败：${task.message}`);
+    if (task.state === "stopped") throw new Error("切片已停止");
+    await sleep(500);
+  }
+  throw new Error("切片超时");
+}
+
+/** 开始 RTMP 推流接收（mode=push）或 RTSP/RTMP 拉流（mode=pull）。 */
+export async function startMedia(input: {
+  stream: string;
+  app?: string;
+  port?: number;
+  mode?: "push" | "pull";
+  src?: string;
+}): Promise<MediaSession> {
+  return callVideoplayPlugin<MediaSession>("media_start", input);
+}
+
+export async function mediaStatus(spec: string): Promise<MediaSession> {
+  return callVideoplayPlugin<MediaSession>("media_status", { id: spec });
+}
+
+export async function stopMedia(spec: string): Promise<MediaSession> {
+  return callVideoplayPlugin<MediaSession>("media_stop", { id: spec });
+}
+
+/** 等待推流端接入并产出第一个 HLS 播放列表。 */
+export async function waitForMediaReady(
+  spec: string,
+  onUpdate?: (session: MediaSession) => void,
+  timeoutMs = 5 * 60 * 1000,
+): Promise<MediaSession> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const session = await mediaStatus(spec);
+    onUpdate?.(session);
+    if (session.state === "failed") throw new Error(`推流接收失败：${session.message}`);
+    if (session.state === "stopped") throw new Error("推流接收已停止");
+    if (session.hls_ready) return session;
+    await sleep(500);
+  }
+  throw new Error("等待推流超时");
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export type PlayerStatus = (text: string, kind?: "info" | "error") => void;
+
+export type VideoPlayerHandle = {
+  readonly player: any;
+  /** 切换播放源；复用同一个 Video.js 实例，不重建 DOM。 */
+  play(
+    src: string,
+    options?: {
+      poster?: string;
+      mime?: string;
+      transcode?: boolean;
+      onStatus?: PlayerStatus;
+    },
+  ): Promise<void>;
+  dispose(): void;
+};
+
+/** 在 mount 内创建唯一的 Video.js 播放器。 */
+export function createVideoPlayer(mount: HTMLElement): VideoPlayerHandle {
+  const el = document.createElement("video");
+  el.id = VIDEO_ELEMENT_ID;
+  el.className = "video-js";
+  el.setAttribute("controls", "");
+  el.setAttribute("playsinline", "");
+  el.setAttribute("preload", "metadata");
+  mount.appendChild(el);
+
+  const player = videojs(VIDEO_ELEMENT_ID, {
+    fluid: true,
+    autoplay: false,
+    controls: true,
+    preload: "metadata",
+  });
+
+  let sequence = 0;
+
+  return {
+    player,
+    async play(src, options = {}) {
+      const current = ++sequence;
+      const onStatus = options.onStatus;
+
+      let descriptor = await requestPlay(src, {
+        poster: options.poster,
+        mime: options.mime,
+        transcode: options.transcode,
+      });
+
+      while (descriptor.state === "preparing" && descriptor.task) {
+        const percent =
+          descriptor.progress == null ? "" : ` ${Math.round(descriptor.progress)}%`;
+        onStatus?.(`正在切片${percent}…`);
+        await waitForTask(descriptor.task, (task) => {
+          const p = task.progress == null ? "" : ` ${Math.round(task.progress)}%`;
+          onStatus?.(`正在切片${p}…`);
+        });
+        if (current !== sequence) return;
+        descriptor = await requestPlay(src, {
+          poster: options.poster,
+          mime: options.mime,
+          transcode: options.transcode,
+        });
+      }
+
+      if (current !== sequence) return; // 期间又发起了新的切换
+      const playable = resolvePluginUrl(descriptor.url);
+      if (!playable) {
+        throw new Error(descriptor.message ?? "插件没有返回播放地址");
+      }
+
+      // 先暂停旧源，避免低端机上旧解码器与新 HLS 源同时争用资源。
+      player.pause();
+      player.src({ src: playable, type: descriptor.mime });
+      const poster = resolvePluginUrl(descriptor.poster);
+      if (poster) player.poster(poster);
+
+      const playback = player.play();
+      if (playback && typeof playback.catch === "function") {
+        playback.catch(() => {
+          // 浏览器自动播放策略可能拒绝，交给用户点击 controls。
+        });
+      }
+      onStatus?.("");
+    },
+    dispose() {
+      sequence++;
+      player.dispose();
+    },
+  };
+}

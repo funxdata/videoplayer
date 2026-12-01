@@ -1,0 +1,69 @@
+name: Video Web
+
+# 发布 web 包 videoplayer。
+#   git tag web-v0.1.0
+#   git push origin web-v0.1.0
+#
+# 也可以用统一的 v0.1.0 tag 同时发布两个包；各工作流会分别校验自己的版本。
+#
+# dytes Action 使用内置官方 S3 凭证，不需要在仓库里配置发布参数；
+# 版本以 web/dytes.json 为准，tag 只负责触发与版本校验。
+
+on:
+  push:
+    tags:
+      - "web-v*"
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Publish web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Verify tag version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" == web-v* ]]; then
+            tag="${GITHUB_REF_NAME#web-v}"
+          elif [[ "$GITHUB_REF_NAME" == v* ]]; then
+            tag="${GITHUB_REF_NAME#v}"
+          else
+            exit 0
+          fi
+          version=$(node -p "require('./web/dytes.json').version")
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 web/dytes.json 版本 ${version} 不一致"
+            exit 1
+          fi
+
+      - name: Check frontend
+        working-directory: web
+        run: deno check src/app.ts dev_server.ts
+
+      # 产物名由 web/deno.json 的 name/version 决定；
+      # 升级版本时同步 index.html 与 web/dytes.json 的 exports。
+      - name: Pack assets
+        working-directory: web
+        run: deno task pack
+
+      - name: Publish with dytes
+        uses: dytescn/dytes@v0.2.31
+        with:
+          dir: web

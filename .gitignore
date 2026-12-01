@@ -137,5 +137,21 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
-videoplay_plugin/target/*
-videoplay_plugin/Cargo.lock
+
+# videoplay plugin build/runtime artifacts
+plugin/target/
+plugin/Cargo.lock
+plugin/bin/*
+!plugin/bin/README.md
+web/media/
+web/live/
+
+# local dytes runtime
+.dytes/
+
+# local test media
+/testvideo/
+
+# python
+__pycache__/
+*.pyc
