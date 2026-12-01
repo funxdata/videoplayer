@@ -2,7 +2,7 @@
 
 - 级别：P1
 - 位置：`web/dytes.json`、发布索引 `webs/packages.json`
-- 状态：open
+- 状态：部分解决（索引已恢复；安装器行为仍待 dytes 修复）
 
 ## 现象 1：0.1.0 安装校验失败
 
@@ -48,3 +48,13 @@ dytes install web videoplayer --version 0.1.0 --no-init
 - “导出路径少 `assets/`”属于 dytes 安装器行为，需要在 dytes 侧修；本仓已确认
   `web/dytes.json` 的键与实际产物一致。
 - 仍待运维：重新发布 `web-v0.1.1`，确认 `webs/packages.json` 出现 0.1.1。
+
+## 校验（2026-12-02）
+
+- `web-v0.1.2` 已发布并进入线上索引：`dytes install web videoplayer --version 0.1.2`
+  可以下载全部导出文件（`index.html`、`videoplayer_app_0_1_2.js`、`videojs.min.js`、CSS）。
+- 但 dytes 0.2.27 的安装器仍按“文件名”落盘：
+  `web/videoplayer/videojs.css`，而校验按清单键 `assets/css/videojs.css` 查找，
+  报 `读取文件大小失败: .../web/videoplayer/assets/css/videojs.css`。
+- 结论：发布侧（本仓）问题已解决；安装失败属于 dytes 安装器，需在 `dytescn/dytes`
+  修复导出路径映射后关闭本 issue。
