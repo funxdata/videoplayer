@@ -108,7 +108,7 @@ FFI-Symbol: health
   "interface": "health",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "abi": "v1",
     "arch": "x86_64",
     "interfaces": [
@@ -135,7 +135,9 @@ FFI-Symbol: health
       "rtmp_bind": "127.0.0.1",
       "rtmp_port": 1935,
       "max_jobs": 2,
-      "ffmpeg_threads": 2
+      "ffmpeg_threads": 2,
+      "cpu_cores": 8,
+      "transcode_max_height": null
     }
   }
 }
@@ -162,6 +164,7 @@ FFI-Symbol: health
 | `mime` | string | 否 | 显式指定 MIME，覆盖推断结果 |
 | `poster` | string | 否 | 封面图 URL，原样透传 |
 | `transcode` | bool | 否 | 本地文件切片时强制转 H.264/AAC（默认流拷贝） |
+| `max_height` | number | 否 | 转码时输出最大高度（144–4320，`0` 表示不限制）；仅 `transcode:true` 生效 |
 
 远程 / 站内资源响应 `data`：
 
@@ -246,6 +249,7 @@ FFI-Symbol: health
 | `invalid_src` | 站内路径包含 `..` |
 | `file_not_found` | 本地绝对路径不存在 |
 | `file_unreadable` | 无法读取文件元数据 |
+| `invalid_max_height` | `max_height` 不是 0 或 144–4320 的整数 |
 | `ffmpeg_not_found` | 需要切片/推流但未找到 ffmpeg |
 | `internal_error` | 未预期 panic（不应出现） |
 
@@ -254,7 +258,7 @@ FFI-Symbol: health
 请求：
 
 ```json
-{ "path": "D:/video/a.mp4", "force": false, "transcode": false }
+{ "path": "D:/video/a.mp4", "force": false, "transcode": false, "max_height": 720 }
 ```
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -262,6 +266,7 @@ FFI-Symbol: health
 | `path` / `src` | string | 是 | 本地绝对路径 |
 | `force` | bool | 否 | 忽略缓存重新切片 |
 | `transcode` | bool | 否 | 转码为 H.264/AAC，默认 `-c copy` |
+| `max_height` | number | 否 | 转码时输出最大高度（144–4320，`0` 表示不限制） |
 
 响应：
 
@@ -279,7 +284,8 @@ FFI-Symbol: health
 
 > 命中缓存时 `state` 为 `done`、`task` 为 `null`、`url` 直接可用。
 
-缓存键由「规范路径 + 文件大小 + mtime」计算（FNV-1a 64），产物目录：
+缓存键由「规范路径 + 文件大小 + mtime + 切片模式（copy/transcode + max_height）」
+计算（FNV-1a 64），同一文件的流拷贝、原分辨率转码与 720p 转码互不覆盖。产物目录：
 
 ```
 <web_root>/media/<cache_key>/
@@ -287,6 +293,20 @@ FFI-Symbol: health
 ├── seg-00000.ts
 └── ffmpeg.log
 ```
+
+### 6.1 低配机器播放
+
+高码率 1080p 源在低配机器上容易掉帧。建议设置 `transcode:true` 并用
+`max_height: 720`（或 `480`）生成低分辨率副本：
+
+```json
+{ "path": "D:/video/a.mp4", "transcode": true, "max_height": 720 }
+```
+
+- 只在源高度大于 `max_height` 时缩放，不会把低分辨率源放大；
+- 切片任务以低于浏览器的进程优先级运行（Windows），减少与播放争抢 CPU；
+- 2 核及以下的机器默认 `max_jobs=1`、`ffmpeg_threads=1`；
+- 前端在检测到 4 核/4GB 及以下设备时会默认勾选“低配模式（720p）”。
 
 ## 7. `task` / `stop`
 
@@ -406,7 +426,7 @@ ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/demo \
   "interface": "info",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "abi": "v1",
     "endpoint": "/videoplay_plugin",
     "docs": ["docs/plugin-api.md", "docs/streaming.md"],

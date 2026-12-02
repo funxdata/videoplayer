@@ -54,6 +54,18 @@ fn job_error_envelope(method: &str, interface: &str, err: JobError) -> Value {
     err_envelope(method, interface, err.code, &err.message)
 }
 
+/// 解析 `max_height`：缺省/0 表示不限制，否则必须在 144..=4320 之间。
+fn parse_max_height(input: &Value) -> Result<Option<u32>, &'static str> {
+    match input.get("max_height") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => match value.as_u64() {
+            Some(0) => Ok(None),
+            Some(height) if (144..=4320).contains(&height) => Ok(Some(height as u32)),
+            _ => Err("max_height 必须是 0 或 144..=4320 的整数"),
+        },
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 接口实现
 // ---------------------------------------------------------------------------
@@ -125,6 +137,10 @@ fn health_payload(cfg: &Config, method: &str) -> Value {
                 "rtmp_port": cfg.port,
                 "max_jobs": cfg.max_jobs,
                 "ffmpeg_threads": cfg.ffmpeg_threads,
+                "cpu_cores": std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(0),
+                "transcode_max_height": cfg.transcode_max_height,
             },
         }),
     )
@@ -202,8 +218,14 @@ fn play_payload(cfg: &Config, method: &str, input: &Value) -> Value {
                 .get("transcode")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let max_height = match parse_max_height(input) {
+                Ok(value) => value.or(cfg.transcode_max_height),
+                Err(message) => {
+                    return err_envelope(method, "play", "invalid_max_height", message);
+                }
+            };
 
-            match jobs::ensure_slice(cfg, local, false, transcode) {
+            match jobs::ensure_slice(cfg, local, false, transcode, max_height) {
                 Ok(task) => {
                     let view = task.view();
                     if view["state"] == json!("done") {
@@ -280,8 +302,14 @@ fn prepare_payload(cfg: &Config, method: &str, input: &Value) -> Value {
         .get("transcode")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let max_height = match parse_max_height(input) {
+        Ok(value) => value.or(cfg.transcode_max_height),
+        Err(message) => {
+            return err_envelope(method, "prepare", "invalid_max_height", message);
+        }
+    };
 
-    match jobs::ensure_slice(cfg, Path::new(&path), force, transcode) {
+    match jobs::ensure_slice(cfg, Path::new(&path), force, transcode, max_height) {
         Ok(task) => {
             let view = task.view();
             let done = view["state"] == json!("done");
@@ -487,6 +515,7 @@ mod tests {
             port: 1935,
             max_jobs: 2,
             ffmpeg_threads: 2,
+            transcode_max_height: None,
         }
     }
 
@@ -556,6 +585,33 @@ mod tests {
     }
 
     #[test]
+    fn play_rejects_invalid_max_height() {
+        let dir = temp_dir("maxheight");
+        let cfg = test_cfg(dir.clone());
+        let input = dir.join("movie.mp4");
+        fs::write(&input, b"fake video bytes").unwrap();
+
+        for bad in [json!(100), json!(5000), json!("720"), json!(-1)] {
+            let resp = play_payload(
+                &cfg,
+                "POST",
+                &json!({"src": input.display().to_string(), "max_height": bad}),
+            );
+            assert_eq!(resp["error"], json!("invalid_max_height"), "bad={bad}");
+        }
+
+        // 0 与缺省等价：表示不限制。
+        let resp = prepare_payload(
+            &cfg,
+            "POST",
+            &json!({"path": input.display().to_string(), "max_height": 0}),
+        );
+        // 没有 ffmpeg 时仍会走 ffmpeg_not_found，说明参数校验已通过。
+        assert_eq!(resp["error"], json!("ffmpeg_not_found"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn play_site_path() {
         let dir = temp_dir("site");
         let cfg = test_cfg(dir.clone());
@@ -600,7 +656,7 @@ mod tests {
 
         let input = dir.join("movie.mp4");
         fs::write(&input, b"fake video bytes").unwrap();
-        let key = jobs::cache_key_for(&input, false).unwrap();
+        let key = jobs::cache_key_for(&input, false, None).unwrap();
 
         let media = web.join("media").join(&key);
         fs::create_dir_all(&media).unwrap();
@@ -631,7 +687,7 @@ mod tests {
 
         let input = dir.join("movie.mp4");
         fs::write(&input, b"fake video bytes").unwrap();
-        let key = jobs::cache_key_for(&input, false).unwrap();
+        let key = jobs::cache_key_for(&input, false, None).unwrap();
 
         let media = web.join("media").join(&key);
         fs::create_dir_all(&media).unwrap();
@@ -733,6 +789,17 @@ mod tests {
                 .any(|v| v == "media_start")
         );
         assert_eq!(health["data"]["missing"], json!(["ffmpeg", "ffprobe"]));
+        assert_eq!(health["data"]["config"]["max_jobs"], json!(2));
+        assert_eq!(health["data"]["config"]["ffmpeg_threads"], json!(2));
+        assert!(
+            health["data"]["config"]["cpu_cores"]
+                .as_u64()
+                .is_some_and(|cores| cores >= 1)
+        );
+        assert_eq!(
+            health["data"]["config"]["transcode_max_height"],
+            Value::Null
+        );
 
         let info = info_payload("GET");
         assert_eq!(info["method"], json!("GET"));

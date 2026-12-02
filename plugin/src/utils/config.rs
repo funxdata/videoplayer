@@ -10,8 +10,9 @@
 //! | `VIDEOPLAY_FFPROBE` | ffprobe 可执行文件 | 自动探测 |
 //! | `VIDEOPLAY_RTMP_BIND` | RTMP 监听地址 | `127.0.0.1` |
 //! | `VIDEOPLAY_RTMP_PORT` | RTMP 监听端口 | `1935` |
-//! | `VIDEOPLAY_MAX_JOBS` | 同时运行的切片任务数 | `min(2, CPU 核数)` |
-//! | `VIDEOPLAY_FFMPEG_THREADS` | 转码时 ffmpeg 编码线程数 | `min(2, CPU 核数)` |
+//! | `VIDEOPLAY_MAX_JOBS` | 同时运行的切片任务数 | 2 核及以下 `1`，否则 `2` |
+//! | `VIDEOPLAY_FFMPEG_THREADS` | 转码时 ffmpeg 编码线程数 | 2 核及以下 `1`，否则 `2` |
+//! | `VIDEOPLAY_TRANSCODE_MAX_HEIGHT` | 转码输出最大高度（0 表示不限制） | `0` |
 
 use crate::utils::ffmpeg;
 use std::env;
@@ -31,6 +32,11 @@ pub struct Config {
     pub max_jobs: usize,
     /// 转码时传给 ffmpeg 的编码线程数；流拷贝不受影响。
     pub ffmpeg_threads: usize,
+    /// 转码输出的最大高度；`None` 表示保持源分辨率。
+    ///
+    /// 低配机器播放 1080p 高码率容易掉帧，转码时限制到 720p/480p 可显著
+    /// 降低浏览器的解码与 MSE 压力。
+    pub transcode_max_height: Option<u32>,
 }
 
 impl Config {
@@ -57,13 +63,18 @@ impl Config {
         let cores = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2);
-        let default_parallel = cores.clamp(1, 2);
+        // 2 核及以下的机器同时跑两路切片/转码会把 CPU 打满，播放随之掉帧；
+        // 默认串行，4 核及以上再并行。
+        let default_parallel = default_parallel(cores);
         let max_jobs = env_usize("VIDEOPLAY_MAX_JOBS")
             .unwrap_or(default_parallel)
             .clamp(1, 16);
         let ffmpeg_threads = env_usize("VIDEOPLAY_FFMPEG_THREADS")
             .unwrap_or(default_parallel)
             .clamp(1, 16);
+        let transcode_max_height = env_usize("VIDEOPLAY_TRANSCODE_MAX_HEIGHT")
+            .map(|h| h as u32)
+            .filter(|h| (144..=4320).contains(h));
 
         Self {
             web_root,
@@ -73,6 +84,7 @@ impl Config {
             port,
             max_jobs,
             ffmpeg_threads,
+            transcode_max_height,
         }
     }
 
@@ -106,6 +118,11 @@ impl Config {
     pub fn has_ffmpeg(&self) -> bool {
         self.ffmpeg.is_some()
     }
+}
+
+/// 依据 CPU 核数选择默认并行度：2 核及以下串行，避免切片/转码与播放争用。
+fn default_parallel(cores: usize) -> usize {
+    if cores <= 2 { 1 } else { 2 }
 }
 
 /// 解析工具路径：环境变量优先，其次按目录/ PATH 探测。
@@ -175,6 +192,14 @@ mod tests {
     }
 
     #[test]
+    fn low_core_machines_default_to_serial_slicing() {
+        assert_eq!(default_parallel(1), 1);
+        assert_eq!(default_parallel(2), 1);
+        assert_eq!(default_parallel(4), 2);
+        assert_eq!(default_parallel(16), 2);
+    }
+
+    #[test]
     fn urls() {
         let cfg = Config {
             web_root: PathBuf::from("web"),
@@ -184,6 +209,7 @@ mod tests {
             port: 1935,
             max_jobs: 2,
             ffmpeg_threads: 2,
+            transcode_max_height: None,
         };
         assert_eq!(Config::media_url("abc"), "/media/abc/index.m3u8");
         assert_eq!(Config::live_url("live", "cam"), "/live/live/cam/index.m3u8");

@@ -6,7 +6,8 @@
 | --- | --- | --- | --- |
 | 002 | dytes 安装 videoplayer web 包失败（0.1.2 索引已恢复，安装器仍失败） | P1 | 部分处理（待 dytes 修复） |
 | 004 | cyctron 任务调度与 videoplay jobs 的融合可行性 | P2 | open / 待决策（目标库 funxdata/cyctron） |
-| 020 | 弱网下 HLS 播放卡顿：copy 切片码率过高、VHS 串行整片下载 | P2 | open |
+| 005 | 低配电脑播放 1080p 卡顿 | P1 | 已修复（0.1.5） |
+| 020 | 弱网下 HLS 播放卡顿：copy 切片码率过高、VHS 串行整片下载 | P2 | open（0.1.5 低配模式可缓解） |
 
 > 2026-12-02 静态扫描的 001、004–019 已修复并删除：覆盖切片缓存/并发、
 > 任务生命周期、直播端口与重连、ffmpeg 探测、前端契约、发布流程与压力测试脚本。
@@ -14,6 +15,7 @@
 > 0.1.2 已进入线上索引，但 dytes 0.2.27 安装仍失败。
 > 003（cyctron 普通 ABI 回退）已由 cyctron 1.0.21/1.0.22 解决，对应文件已删除；
 > 004 是当前未关闭的跨库项：任务调度融合方案待决策。
+> 005 修复低配机器卡顿：低核默认串行、ffmpeg 降优先级、720p 低配模式与前端轮询退避（0.1.5）。
 
 ## 2026-12-02 本地复验（py 项目 yumen65_screen_web）
 
@@ -40,7 +42,7 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 | 系统 | Ubuntu 24.04 / x86_64，无 sudo |
 | dytes | 0.2.32（本地） |
 | cyctron | dytes core 1.0.22 |
-| videoplayer | web 0.1.4；sys videoplay_plugin 0.1.4；ffmpeg_sidecar 6.1.1 |
+| videoplayer | web 0.1.5；sys videoplay_plugin 0.1.5；ffmpeg_sidecar 6.1.1 |
 | 宿主项目 | `yumen65_screen_web`（web-tkit + cyctron 插件代理） |
 
 ## 2026-12-02 弱网播放分析（020）
@@ -52,3 +54,16 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 - CPU 20x + 2 核（网络不限速）下，copy 版降到 0.72 倍速、3 次 waiting、14 帧掉帧；
   同条件 transcode 版仍 1.00 倍速、0 waiting、0 掉帧；
 - 详见 `020-weak-network-hls-stutter.md`。
+
+## 2026-12-02 低配播放修复（005 / 0.1.5）
+
+- 2 核及以下默认 `max_jobs=1`、`ffmpeg_threads=1`；4 核及以上保持 2；
+- 本地切片/转码在 Windows 下以 `BELOW_NORMAL_PRIORITY_CLASS` 运行，避免与播放抢 CPU；
+- `play` / `prepare` 新增 `max_height`，转码时按源高度缩放（只缩不放），缓存键纳入该参数；
+- 新增 `VIDEOPLAY_TRANSCODE_MAX_HEIGHT` 环境变量；
+- 前端检测 4 核/4GB 及以下设备，默认启用“低配模式（720p）”，支持 `?lowend=1/0`；
+- 任务轮询从 500 ms 退避到 1.5 s，新增 `waiting` / `stalled` / `error` 状态提示；
+- health 增加 `config.cpu_cores` 与 `config.transcode_max_height`；
+- 验证：43 项 Rust 测试、`deno check`、720p 转码与 copy 缓存键隔离、Windows
+  ffmpeg `BelowNormal` 优先级、`MAX_JOBS=1` 下 copy/720p 压测全部通过。
+- 020 的“默认/自动转码、`maxrate`、可配置 `hls_time`、多码率”仍是后续项。

@@ -277,9 +277,13 @@ impl Task {
 
 /// 由绝对路径 + 文件大小 + mtime + 切片模式计算稳定的缓存键（FNV-1a 64）。
 ///
-/// `transcode` 必须参与哈希：同一个文件可能同时存在流拷贝与 H.264/AAC
-/// 两份产物，不能互相命中（issue 007）。
-pub fn cache_key_for(input: &Path, transcode: bool) -> std::io::Result<String> {
+/// `transcode` 与 `max_height` 必须参与哈希：同一个文件可能同时存在流拷贝、
+/// 原始分辨率转码与 720p/480p 转码多份产物，不能互相命中（issue 007）。
+pub fn cache_key_for(
+    input: &Path,
+    transcode: bool,
+    max_height: Option<u32>,
+) -> std::io::Result<String> {
     let canonical = fs::canonicalize(input)?;
     let meta = fs::metadata(&canonical)?;
     let mtime = meta
@@ -294,6 +298,13 @@ pub fn cache_key_for(input: &Path, transcode: bool) -> std::io::Result<String> {
     bytes.extend_from_slice(&meta.len().to_le_bytes());
     bytes.extend_from_slice(&mtime.to_le_bytes());
     bytes.extend_from_slice(if transcode { b"transcode" } else { b"copy" });
+    // 只有显式限制高度时才追加字节，保持历史转码缓存的键不变。
+    if transcode {
+        if let Some(height) = max_height {
+            bytes.extend_from_slice(b"height");
+            bytes.extend_from_slice(&height.to_le_bytes());
+        }
+    }
     Ok(format!("{:016x}", fnv1a(&bytes)))
 }
 
@@ -347,6 +358,7 @@ pub fn ensure_slice(
     input: &Path,
     force: bool,
     transcode: bool,
+    max_height: Option<u32>,
 ) -> JobResult<Arc<Task>> {
     if !input.is_file() {
         return Err(JobError::new(
@@ -355,7 +367,7 @@ pub fn ensure_slice(
         ));
     }
 
-    let key = cache_key_for(input, transcode)
+    let key = cache_key_for(input, transcode, max_height)
         .map_err(|e| JobError::new("file_unreadable", format!("无法读取文件元数据: {e}")))?;
     let out_dir = cfg.media_dir(&key);
     let canonical = fs::canonicalize(input).unwrap_or_else(|_| input.to_path_buf());
@@ -411,7 +423,7 @@ pub fn ensure_slice(
     let worker = task.clone();
     let spawned = thread::Builder::new()
         .name(format!("videoplay-slice-{}", worker.id))
-        .spawn(move || run_slice(cfg, worker, transcode));
+        .spawn(move || run_slice(cfg, worker, transcode, max_height));
 
     if let Err(err) = spawned {
         task.set("failed", None, format!("无法创建切片线程: {err}"));
@@ -419,7 +431,7 @@ pub fn ensure_slice(
     Ok(task)
 }
 
-fn run_slice(cfg: Config, task: Arc<Task>, transcode: bool) {
+fn run_slice(cfg: Config, task: Arc<Task>, transcode: bool, max_height: Option<u32>) {
     task.set("queued", None, "等待切片槽位…");
     let _slot = match acquire_slot(cfg.max_jobs, &task.cancel) {
         Some(slot) => slot,
@@ -439,6 +451,19 @@ fn run_slice(cfg: Config, task: Arc<Task>, transcode: bool) {
         .ffprobe
         .as_ref()
         .and_then(|probe| ffmpeg::probe_duration(probe, &task.input));
+
+    // 只在源高度确实超过上限时缩放，避免把 480p 源放大成 720p。
+    let scale_height = if transcode {
+        max_height.and_then(|limit| {
+            cfg.ffprobe
+                .as_ref()
+                .and_then(|probe| ffmpeg::probe_video_height(probe, &task.input))
+                .filter(|height| *height > limit)
+                .map(|_| limit)
+        })
+    } else {
+        None
+    };
 
     let log_path = task.out_dir.join("ffmpeg.log");
     let log = match File::create(&log_path) {
@@ -464,6 +489,7 @@ fn run_slice(cfg: Config, task: Arc<Task>, transcode: bool) {
         &task.input,
         &task.out_dir,
         transcode,
+        scale_height,
     );
     cmd.stdout(Stdio::piped()).stderr(Stdio::from(log));
 
@@ -1033,13 +1059,26 @@ mod tests {
         let dir = temp_dir("key");
         let file = dir.join("a.mp4");
         fs::write(&file, b"hello").unwrap();
-        let first = cache_key_for(&file, false).unwrap();
+        let first = cache_key_for(&file, false, None).unwrap();
         assert_eq!(first.len(), 16);
-        assert_eq!(first, cache_key_for(&file, false).unwrap());
-        assert_ne!(first, cache_key_for(&file, true).unwrap());
+        assert_eq!(first, cache_key_for(&file, false, None).unwrap());
+        assert_ne!(first, cache_key_for(&file, true, None).unwrap());
+        assert_ne!(
+            cache_key_for(&file, true, None).unwrap(),
+            cache_key_for(&file, true, Some(720)).unwrap()
+        );
+        assert_ne!(
+            cache_key_for(&file, true, Some(720)).unwrap(),
+            cache_key_for(&file, true, Some(480)).unwrap()
+        );
+        // 流拷贝不受 max_height 影响。
+        assert_eq!(
+            cache_key_for(&file, false, Some(720)).unwrap(),
+            cache_key_for(&file, false, None).unwrap()
+        );
 
         fs::write(&file, b"hello world").unwrap();
-        let second = cache_key_for(&file, false).unwrap();
+        let second = cache_key_for(&file, false, None).unwrap();
         assert_ne!(first, second);
         let _ = fs::remove_dir_all(dir);
     }
@@ -1144,10 +1183,11 @@ mod tests {
             port: 1935,
             max_jobs: 2,
             ffmpeg_threads: 2,
+            transcode_max_height: None,
         };
         let input = dir.join("a.mp4");
         fs::write(&input, b"not a real video").unwrap();
-        let key = cache_key_for(&input, false).unwrap();
+        let key = cache_key_for(&input, false, None).unwrap();
         let task = Arc::new(Task::new(
             "force-test".into(),
             input.clone(),
@@ -1159,7 +1199,7 @@ mod tests {
             .tasks
             .insert("force-test".into(), task.clone());
 
-        let got = ensure_slice(&cfg, &input, true, false).unwrap();
+        let got = ensure_slice(&cfg, &input, true, false, None).unwrap();
         assert_eq!(got.id, "force-test");
         assert!(Arc::ptr_eq(&got, &task));
 
@@ -1178,10 +1218,11 @@ mod tests {
             port: 1935,
             max_jobs: 2,
             ffmpeg_threads: 2,
+            transcode_max_height: None,
         };
         let missing = dir.join("missing.mp4");
         assert_eq!(
-            ensure_slice(&cfg, &missing, false, false)
+            ensure_slice(&cfg, &missing, false, false, None)
                 .err()
                 .unwrap()
                 .code,
@@ -1191,7 +1232,7 @@ mod tests {
         let input = dir.join("a.mp4");
         fs::write(&input, b"not a real video").unwrap();
         assert_eq!(
-            ensure_slice(&cfg, &input, false, false).err().unwrap().code,
+            ensure_slice(&cfg, &input, false, false, None).err().unwrap().code,
             "ffmpeg_not_found"
         );
         let _ = fs::remove_dir_all(dir);
@@ -1208,6 +1249,7 @@ mod tests {
             port: 1935,
             max_jobs: 2,
             ffmpeg_threads: 2,
+            transcode_max_height: None,
         };
         let err = start_media(
             &cfg,

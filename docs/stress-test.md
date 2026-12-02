@@ -36,6 +36,9 @@ python scripts/stress_play.py --clips 6 --seconds 20 --play-rounds 100
 # 只测切片与快速切源
 python scripts/stress_play.py --skip-rtmp
 
+# 模拟低配机器：转码并限制 720p
+python scripts/stress_play.py --skip-rtmp --transcode --max-height 720
+
 # 保留临时片段，便于手动检查
 python scripts/stress_play.py --keep
 ```
@@ -67,8 +70,9 @@ python scripts/stress_play.py --keep
 
 | 环境变量 | 作用 | 默认 |
 |---|---|---|
-| `VIDEOPLAY_MAX_JOBS` | 同时运行的切片任务数 | `min(2, CPU 核数)` |
-| `VIDEOPLAY_FFMPEG_THREADS` | 转码时 ffmpeg 编码线程数 | `min(2, CPU 核数)` |
+| `VIDEOPLAY_MAX_JOBS` | 同时运行的切片任务数 | 2 核及以下 `1`，否则 `2` |
+| `VIDEOPLAY_FFMPEG_THREADS` | 转码时 ffmpeg 编码线程数 | 2 核及以下 `1`，否则 `2` |
+| `VIDEOPLAY_TRANSCODE_MAX_HEIGHT` | 转码输出最大高度，`0` 不限制 | `0` |
 | `VIDEOPLAY_RTMP_PORT` | RTMP 端口 | `1935` |
 
 低端机建议：
@@ -89,13 +93,16 @@ cyctron.exe start -port 44944
 
 | 机器 | 建议 |
 |---|---|
-| 2 核 / 4GB / 机械盘 | `MAX_JOBS=1`、`FFMPEG_THREADS=1`；避免同时切片多个大文件 |
-| 4 核 / 8GB | `MAX_JOBS=2`、`FFMPEG_THREADS=2` |
+| 2 核 / 4GB / 机械盘 | 默认已是串行；建议页面勾选“低配模式（720p）”或设置 `VIDEOPLAY_TRANSCODE_MAX_HEIGHT=720` |
+| 4 核 / 8GB | 默认并行 2；1080p 高码率仍卡顿时勾选低配模式 |
 | 8 核以上 | 可保持默认 2，按磁盘 IO 适当提高 |
 
 其他建议：
 
 - 只有编码不是 H.264/AAC 时才勾选“转码为 H.264/AAC”；流拷贝几乎不占 CPU；
+- 低配机器播放 1080p 高码率仍掉帧时，勾选“低配模式（720p）”（或 URL 加
+  `?lowend=1`）：插件会转码出 720p 副本，由浏览器播放低码率分片；
+- 本地切片/转码进程在 Windows 上以低于浏览器的优先级运行，播放期间不会抢占 CPU；
 - 把 `.dytes/web` 放在 SSD，避免切片写盘和播放读盘互相抢 IO；
 - 直播 `-hls_time 2` 对低端机较友好；如果磁盘压力大，可后续做成配置项；
 - 浏览器开启硬件加速，关闭无关标签页；

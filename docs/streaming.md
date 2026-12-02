@@ -147,9 +147,14 @@ media_start {stream:"cam01", mode:"pull", src:"rtsp://192.168.1.10/stream"}
 
 低端处理器或机械盘上，同时切片多个大文件会造成 CPU/磁盘争用，表现为页面卡顿。
 
-- 切片任务默认并发上限 `min(2, CPU 核数)`，可用 `VIDEOPLAY_MAX_JOBS=1` 降为串行；
-- 转码线程默认 `min(2, CPU 核数)`，可用 `VIDEOPLAY_FFMPEG_THREADS=1`；
+- 2 核及以下的机器默认串行切片（`max_jobs=1`）并用单线程转码（`ffmpeg_threads=1`）；
+  4 核及以上默认并行 2；可用 `VIDEOPLAY_MAX_JOBS` / `VIDEOPLAY_FFMPEG_THREADS` 覆盖；
+- 本地切片/转码子进程在 Windows 上以低于浏览器的优先级运行，减少播放时的 CPU 争抢；
 - 优先 `-c copy`，只有编码不兼容时才选择转码；
+- 1080p 高码率源在低配机器上仍可能因解码能力不足掉帧：转码时传
+  `max_height: 720`（或 `480`）生成低分辨率副本；前端检测到 4 核/4GB 及以下
+  设备会默认勾选“低配模式（720p）”；
+- 前端任务轮询从固定 500 ms 逐步退避到 1.5 s，降低低端机上的主线程压力；
 - 切源前前端会先 `pause()` 旧源，复用同一个 Video.js 实例；
 - 详细压测方法见 [stress-test.md](./stress-test.md)。
 

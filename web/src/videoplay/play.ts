@@ -169,15 +169,31 @@ export async function callVideoplayPlugin<T>(
 /** 请求播放描述（校验源并下发可播放 URL；本地文件会自动开始切片）。 */
 export async function requestPlay(
   src: string,
-  options: { poster?: string; mime?: string; transcode?: boolean } = {},
+  options: {
+    poster?: string;
+    mime?: string;
+    transcode?: boolean;
+    /** 转码时限制输出高度（如 720）；仅 transcode=true 时生效。 */
+    maxHeight?: number;
+  } = {},
 ): Promise<PlayDescriptor> {
-  return callVideoplayPlugin<PlayDescriptor>("play", { src, ...options });
+  const { maxHeight, ...rest } = options;
+  return callVideoplayPlugin<PlayDescriptor>("play", {
+    src,
+    ...rest,
+    ...(maxHeight ? { max_height: maxHeight } : {}),
+  });
 }
 
 /** 显式创建本地切片任务。 */
 export async function prepare(
   path: string,
-  options: { force?: boolean; transcode?: boolean } = {},
+  options: {
+    force?: boolean;
+    transcode?: boolean;
+    /** 转码时限制输出高度（如 720）；仅 transcode=true 时生效。 */
+    maxHeight?: number;
+  } = {},
 ): Promise<{
   task: string | null;
   state: string;
@@ -187,7 +203,12 @@ export async function prepare(
   url_when_ready: string;
   cache_key: string;
 }> {
-  return callVideoplayPlugin("prepare", { path, ...options });
+  const { maxHeight, ...rest } = options;
+  return callVideoplayPlugin("prepare", {
+    path,
+    ...rest,
+    ...(maxHeight ? { max_height: maxHeight } : {}),
+  });
 }
 
 export async function getTask(id: string): Promise<TaskView> {
@@ -206,6 +227,7 @@ export async function waitForTask(
   shouldStop?: () => boolean,
 ): Promise<TaskView | null> {
   const deadline = Date.now() + timeoutMs;
+  let delay = 500;
   while (Date.now() < deadline) {
     if (shouldStop?.()) return null;
     const task = await getTask(id);
@@ -213,7 +235,9 @@ export async function waitForTask(
     if (task.state === "done") return task;
     if (task.state === "failed") throw new Error(`切片失败：${task.message}`);
     if (task.state === "stopped") throw new Error("切片已停止");
-    await sleep(500);
+    await sleep(delay);
+    // 低端机上每次 task 都会占用 cyctron 主线程；逐步退避到 1.5s。
+    delay = Math.min(delay + 250, 1500);
   }
   if (shouldStop?.()) return null;
   throw new Error("切片超时");
@@ -246,6 +270,7 @@ export async function waitForMediaReady(
   shouldStop?: () => boolean,
 ): Promise<MediaSession | null> {
   const deadline = Date.now() + timeoutMs;
+  let delay = 500;
   while (Date.now() < deadline) {
     if (shouldStop?.()) return null;
     const session = await mediaStatus(spec);
@@ -253,7 +278,8 @@ export async function waitForMediaReady(
     if (session.state === "failed") throw new Error(`推流接收失败：${session.message}`);
     if (session.state === "stopped") throw new Error("推流接收已停止");
     if (session.hls_ready) return session;
-    await sleep(500);
+    await sleep(delay);
+    delay = Math.min(delay + 250, 1500);
   }
   if (shouldStop?.()) return null;
   throw new Error("等待推流超时");
@@ -274,11 +300,29 @@ export type VideoPlayerHandle = {
       poster?: string;
       mime?: string;
       transcode?: boolean;
+      /** 转码时限制输出高度（如 720）；仅 transcode=true 时生效。 */
+      maxHeight?: number;
       onStatus?: PlayerStatus;
     },
   ): Promise<void>;
   dispose(): void;
 };
+
+/**
+ * 粗略判断低配设备：核心数与内存都很小。
+ *
+ * 低配机上直接播放 1080p 高码率容易掉帧，页面据此默认启用 720p 转码。
+ * `deviceMemory` 仅 Chromium 支持，缺失时只看核心数。
+ */
+export function isLowEndDevice(): boolean {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const cores = nav.hardwareConcurrency;
+  const memory = nav.deviceMemory;
+  const lowCores = typeof cores === "number" && cores > 0 && cores <= 4;
+  const lowMemory = typeof memory === "number" && memory > 0 && memory <= 4;
+  if (typeof memory === "number" && memory > 0) return lowCores && lowMemory;
+  return typeof cores === "number" && cores > 0 && cores <= 2;
+}
 
 /** 在 mount 内创建唯一的 Video.js 播放器。 */
 export function createVideoPlayer(mount: HTMLElement): VideoPlayerHandle {
@@ -295,20 +339,42 @@ export function createVideoPlayer(mount: HTMLElement): VideoPlayerHandle {
     autoplay: false,
     controls: true,
     preload: "metadata",
+    html5: {
+      vhs: {
+        // 远程多码率 HLS 时按播放器尺寸选择 rendition，避免低端机拉高码率。
+        limitRenditionByPlayerDimensions: true,
+      },
+    },
   });
 
   let sequence = 0;
+  let activeStatus: PlayerStatus | undefined;
+
+  const report = (text: string, kind?: "info" | "error") => {
+    activeStatus?.(text, kind);
+  };
+
+  // 卡顿/失败时给出可见提示，而不是只留一个转圈的黑屏。
+  player.on("waiting", () => report("缓冲中…"));
+  player.on("stalled", () => report("网络停滞，正在等待分片…"));
+  player.on("playing", () => report(""));
+  player.on("error", () => {
+    const error = player.error();
+    report(`播放失败：${error?.message ?? "未知错误"}`, "error");
+  });
 
   return {
     player,
     async play(src, options = {}) {
       const current = ++sequence;
       const onStatus = options.onStatus;
+      activeStatus = onStatus;
 
       let descriptor = await requestPlay(src, {
         poster: options.poster,
         mime: options.mime,
         transcode: options.transcode,
+        maxHeight: options.maxHeight,
       });
 
       while (descriptor.state === "preparing" && descriptor.task) {
@@ -329,6 +395,7 @@ export function createVideoPlayer(mount: HTMLElement): VideoPlayerHandle {
           poster: options.poster,
           mime: options.mime,
           transcode: options.transcode,
+          maxHeight: options.maxHeight,
         });
       }
 
@@ -354,6 +421,7 @@ export function createVideoPlayer(mount: HTMLElement): VideoPlayerHandle {
     },
     dispose() {
       sequence++;
+      activeStatus = undefined;
       player.dispose();
     },
   };

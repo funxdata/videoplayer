@@ -75,13 +75,22 @@ def make_clips(ffmpeg: Path, source: Path, count: int, seconds: int, out_dir: Pa
 
 
 def prepare_concurrently(
-    base: str, clips: list[Path], timeout: float
+    base: str,
+    clips: list[Path],
+    timeout: float,
+    transcode: bool = False,
+    max_height: int = 0,
 ) -> tuple[list[dict], float, int, int]:
     started = time.perf_counter()
     task_ids: list[str | None] = []
 
     def prepare(path: Path) -> str | None:
-        data = call(base, "prepare", {"path": str(path).replace("\\", "/")})
+        payload: dict = {"path": str(path).replace("\\", "/")}
+        if transcode:
+            payload["transcode"] = True
+            if max_height:
+                payload["max_height"] = max_height
+        data = call(base, "prepare", payload)
         # 命中缓存时 task 为 null，直接视为完成。
         return data.get("task")
 
@@ -124,13 +133,24 @@ def prepare_concurrently(
     return results, elapsed, max_running, cached
 
 
-def rapid_play(base: str, clips: list[Path], rounds: int) -> list[float]:
+def rapid_play(
+    base: str,
+    clips: list[Path],
+    rounds: int,
+    transcode: bool = False,
+    max_height: int = 0,
+) -> list[float]:
     latencies: list[float] = []
     urls: list[str] = []
     for i in range(rounds):
         clip = clips[i % len(clips)]
+        payload: dict = {"src": str(clip).replace("\\", "/")}
+        if transcode:
+            payload["transcode"] = True
+            if max_height:
+                payload["max_height"] = max_height
         started = time.perf_counter()
-        data = call(base, "play", {"src": str(clip).replace("\\", "/")})
+        data = call(base, "play", payload)
         latencies.append((time.perf_counter() - started) * 1000.0)
         if data.get("state") != "ready":
             raise RuntimeError(f"play 未命中缓存: {data}")
@@ -236,6 +256,13 @@ def main() -> int:
     parser.add_argument("--seconds", type=int, default=12, help="每个测试片段时长")
     parser.add_argument("--play-rounds", type=int, default=30, help="快速切源请求次数")
     parser.add_argument("--timeout", type=float, default=180.0, help="切片/推流等待秒数")
+    parser.add_argument("--transcode", action="store_true", help="切片时转码（模拟低配机器）")
+    parser.add_argument(
+        "--max-height",
+        type=int,
+        default=0,
+        help="转码输出最大高度（如 720），0 表示不限制",
+    )
     parser.add_argument("--skip-rtmp", action="store_true", help="跳过 RTMP 推流测试")
     parser.add_argument("--keep", action="store_true", help="保留临时测试片段")
     args = parser.parse_args()
@@ -259,15 +286,20 @@ def main() -> int:
     health = call(args.base, "health", {})
     config = health.get("config", {})
     print(
-        "[health] max_jobs=%s ffmpeg_threads=%s web_root=%s"
-        % (config.get("max_jobs"), config.get("ffmpeg_threads"), config.get("web_root"))
+        "[health] max_jobs=%s ffmpeg_threads=%s cpu_cores=%s web_root=%s"
+        % (
+            config.get("max_jobs"),
+            config.get("ffmpeg_threads"),
+            config.get("cpu_cores"),
+            config.get("web_root"),
+        )
     )
 
     tmp = Path(tempfile.mkdtemp(prefix="videoplayer-stress-"))
     try:
         clips = make_clips(ffmpeg, args.input, max(1, args.clips), max(1, args.seconds), tmp)
         results, elapsed, max_running, cached = prepare_concurrently(
-            args.base, clips, args.timeout
+            args.base, clips, args.timeout, args.transcode, args.max_height
         )
         failed = [item for item in results if item.get("state") != "done"]
         print(
@@ -278,7 +310,13 @@ def main() -> int:
             print(f"[prepare] 失败: {failed}", file=sys.stderr)
             return 1
 
-        latencies = rapid_play(args.base, clips, max(1, args.play_rounds))
+        latencies = rapid_play(
+            args.base,
+            clips,
+            max(1, args.play_rounds),
+            args.transcode,
+            args.max_height,
+        )
         print(
             "[play] rounds=%d p50=%.1fms p95=%.1fms max=%.1fms"
             % (

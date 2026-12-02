@@ -71,7 +71,8 @@ web/media/<cache_key>/
 2. **低延迟**：HTTP-FLV（参考 xiu `httpflv`）或 WebRTC；
 3. **切片清理**：LRU/过期删除 `web/media`、`web/live`；
 4. **多视频列表**：元数据列表 + 按需切片；
-5. **转码策略**：编码探测后自动决定 copy/transcode；
+5. **转码策略**：编码探测后自动决定 copy/transcode；0.1.5 已提供
+   `max_height` 720p 低配模式与低核默认串行，自动探测仍待做；
 6. **打包**：✅ 已拆出独立 `ffmpeg_sidecar` sys 包，三平台产物由 CI 固定版本下载并校验。
 
 ## M5：ffmpeg 分发（已实施）

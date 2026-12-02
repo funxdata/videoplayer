@@ -48,7 +48,7 @@ cd web && deno task pack && cd ..
 └── web/
     ├── index.html
     └── assets/
-        └── videoplayer_app_0_1_4.js
+        └── videoplayer_app_0_1_5.js
 ```
 
 手工部署时也可以把 ffmpeg/ffprobe 放进 `bin/` 或 `libary/bin/`；
@@ -99,6 +99,14 @@ D:/video/a.mp4
 3. 完成后自动播放 `/media/<key>/index.m3u8`。
 
 如果编码不是 H.264/AAC，勾选 **“转码为 H.264/AAC”**。
+
+如果设备性能较低、播放 1080p 高码率仍有掉帧，勾选 **“低配模式（720p）”**：
+
+- 页面在 4 核且 4GB 及以下设备上会自动勾选；
+- 也可用 URL 参数强制开关：`?lowend=1` / `?lowend=0`；
+- 插件会以 `max_height: 720` 转码，源高度不足 720 时不会放大；
+- 首次播放需要等待转码完成，之后命中缓存直接播放；
+- 低配模式等价于“转码” + 720p 限高，不需要再单独勾选转码。
 
 ### 4.2 远程地址
 
@@ -171,6 +179,11 @@ curl -X POST $BASE/videoplay_plugin \
   -H "FFI-Symbol: prepare" -H "Content-Type: application/json" \
   -d '{"path":"D:/video/a.mp4"}'
 
+# 低配机器：转码并限制输出高度为 720p
+curl -X POST $BASE/videoplay_plugin \
+  -H "FFI-Symbol: prepare" -H "Content-Type: application/json" \
+  -d '{"path":"D:/video/a.mp4","transcode":true,"max_height":720}'
+
 # 查询任务
 curl -X POST $BASE/videoplay_plugin \
   -H "FFI-Symbol: task" -H "Content-Type: application/json" -d '{"id":"t1"}'
@@ -198,11 +211,13 @@ curl -X POST $BASE/videoplay_plugin \
 | `VIDEOPLAY_FFPROBE` | ffprobe 路径 | 自动探测 |
 | `VIDEOPLAY_RTMP_BIND` | RTMP 监听地址 | `127.0.0.1` |
 | `VIDEOPLAY_RTMP_PORT` | RTMP 端口 | `1935` |
-| `VIDEOPLAY_MAX_JOBS` | 切片并发数 | `min(2, CPU 核数)` |
-| `VIDEOPLAY_FFMPEG_THREADS` | 转码编码线程数 | `min(2, CPU 核数)` |
+| `VIDEOPLAY_MAX_JOBS` | 切片并发数 | 2 核及以下 `1`，否则 `2` |
+| `VIDEOPLAY_FFMPEG_THREADS` | 转码编码线程数 | 2 核及以下 `1`，否则 `2` |
+| `VIDEOPLAY_TRANSCODE_MAX_HEIGHT` | 转码输出最大高度 | `0`（不限制） |
 | `CYCTRON_TOKEN` | `deno task view` 代理注入的 cyctron token | 空（不鉴权） |
 
-低端机建议 `VIDEOPLAY_MAX_JOBS=1`、`VIDEOPLAY_FFMPEG_THREADS=1`，详见 [stress-test.md](./stress-test.md)。
+2 核及以下默认串行切片；低端机播放 1080p 高码率仍卡顿时，可在页面勾选
+“低配模式（720p）”（或 URL 加 `?lowend=1`），详见 [stress-test.md](./stress-test.md)。
 
 ## 7. 压力测试
 
@@ -219,16 +234,16 @@ python scripts/stress_play.py --skip-rtmp
 | 包 | workflow | 发布 tag |
 |---|---|---|
 | `ffmpeg_sidecar/`（sys） | `.github/workflows/video_ffmpeg.yml` | `ffmpeg-v6.1.1` |
-| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.4` |
-| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.4` |
+| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.5` |
+| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.5` |
 
 ```bash
 # 先发布 ffmpeg sidecar，再发布依赖它的插件
 git tag ffmpeg-v6.1.1 && git push origin ffmpeg-v6.1.1
-git tag plugin-v0.1.4 && git push origin plugin-v0.1.4
+git tag plugin-v0.1.5 && git push origin plugin-v0.1.5
 
-# 前端单独发布（当前版本 0.1.4）
-git tag web-v0.1.4 && git push origin web-v0.1.4
+# 前端单独发布（当前版本 0.1.5）
+git tag web-v0.1.5 && git push origin web-v0.1.5
 ```
 
 `ffmpeg_sidecar` 的产物由 `scripts/fetch_ffmpeg_sidecar.py` 从固定 release 下载并校验 SHA-256；
@@ -255,5 +270,5 @@ dytes publish --dir web
 | `file_not_found` | 使用本地绝对路径；确认文件存在 |
 | `port_in_use` | RTMP 端口已有活跃会话，换端口或先 `media_stop` |
 | 页面 403 Origin | 用 `deno task view` 代理，或直接通过 cyctron 页面访问 |
-| 播放卡顿 | 降低 `VIDEOPLAY_MAX_JOBS` / `VIDEOPLAY_FFMPEG_THREADS`，参考 stress-test |
+| 播放卡顿 | 低配机器勾选“低配模式（720p）”（或 `?lowend=1`）；再降低 `VIDEOPLAY_MAX_JOBS` / `VIDEOPLAY_FFMPEG_THREADS`，参考 stress-test |
 | 推流后无画面 | 推流端使用 H.264/AAC；查看 `.dytes/web/live/.../ffmpeg.log` |

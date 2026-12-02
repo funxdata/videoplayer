@@ -10,6 +10,9 @@ use std::process::{Command, Stdio};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// 让后台切片/转码进程低于浏览器/播放器的调度优先级。
+#[cfg(windows)]
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 
 fn exe_name(tool: &str) -> String {
     if cfg!(windows) {
@@ -83,7 +86,11 @@ pub fn find_tool(tool: &str) -> Option<PathBuf> {
     ok.then(|| PathBuf::from(name))
 }
 
-fn base_command(ffmpeg: &Path) -> Command {
+/// 构造 ffmpeg 基础命令。
+///
+/// `low_priority` 仅影响调度优先级（目前 Windows 生效）：本地切片/转码在
+/// 低端机上与浏览器解码争抢 CPU 时，降低优先级可明显减少播放掉帧。
+fn base_command(ffmpeg: &Path, low_priority: bool) -> Command {
     let mut cmd = Command::new(ffmpeg);
     cmd.stdin(Stdio::null())
         .arg("-hide_banner")
@@ -97,7 +104,12 @@ fn base_command(ffmpeg: &Path) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        let flags = if low_priority {
+            CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        } else {
+            CREATE_NO_WINDOW
+        };
+        cmd.creation_flags(flags);
     }
     cmd
 }
@@ -105,18 +117,24 @@ fn base_command(ffmpeg: &Path) -> Command {
 /// 本地文件 → HLS（VOD）。
 ///
 /// `threads` 只作用于转码编码器；`-c copy` 不重新编码，不受影响。
+/// `scale_height` 只在转码时生效，用于把高分辨率源缩到低配机器能流畅
+/// 解码的高度（例如 1080p → 720p）。
 pub fn slice_command(
     ffmpeg: &Path,
     threads: usize,
     input: &Path,
     out_dir: &Path,
     transcode: bool,
+    scale_height: Option<u32>,
 ) -> Command {
-    let mut cmd = base_command(ffmpeg);
+    let mut cmd = base_command(ffmpeg, true);
     cmd.arg("-i").arg(input);
     cmd.args(["-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn"]);
 
     if transcode {
+        if let Some(height) = scale_height {
+            cmd.args(["-vf", &format!("scale=-2:{height}")]);
+        }
         cmd.args([
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
         ]);
@@ -162,7 +180,7 @@ pub fn rtmp_listen_command(
     };
     let url = format!("rtmp://{host}:{port}/{app}/{stream}");
 
-    let mut cmd = base_command(ffmpeg);
+    let mut cmd = base_command(ffmpeg, false);
     cmd.args(["-listen", "1"]).arg("-i").arg(url);
     cmd.args([
         "-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn", "-c", "copy",
@@ -176,7 +194,7 @@ pub fn rtmp_listen_command(
 /// 增加读超时与 HTTP 重连参数，网络抖动时让 ffmpeg 自己先尝试恢复；
 /// 会话级重试由 `jobs::run_session` 负责（issue 017）。
 pub fn pull_command(ffmpeg: &Path, src: &str, out_dir: &Path) -> Command {
-    let mut cmd = base_command(ffmpeg);
+    let mut cmd = base_command(ffmpeg, false);
     let lower = src.to_ascii_lowercase();
     if lower.starts_with("rtsp://") {
         cmd.args(["-rtsp_transport", "tcp", "-rw_timeout", "15000000"]);
@@ -243,6 +261,36 @@ pub fn probe_duration(ffprobe: &Path, input: &Path) -> Option<u64> {
     let text = String::from_utf8_lossy(&output.stdout);
     let seconds: f64 = text.trim().parse().ok()?;
     (seconds.is_finite() && seconds > 0.0).then_some((seconds * 1_000_000.0) as u64)
+}
+
+/// 用 ffprobe 读取首个视频流高度，失败时返回 `None`。
+///
+/// 转码前用它判断是否需要缩放，避免把低分辨率源放大。
+pub fn probe_video_height(ffprobe: &Path, input: &Path) -> Option<u32> {
+    let mut cmd = Command::new(ffprobe);
+    cmd.args([
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=height",
+        "-of",
+        "default=nw=1:nk=1",
+    ])
+    .arg(input)
+    .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.trim().parse::<u32>().ok().filter(|h| *h > 0)
 }
 
 /// 解析 `-progress` 输出行，返回 0..=99 的百分比。
@@ -317,12 +365,14 @@ mod tests {
             Path::new(r"D:\video\a.mp4"),
             Path::new("web/media/abc"),
             false,
+            None,
         );
         let args = args_of(&cmd);
         assert!(args.windows(2).any(|w| w == ["-c", "copy"]));
         assert!(args.windows(2).any(|w| w == ["-hls_time", "6"]));
         assert!(args.iter().any(|a| a.ends_with("index.m3u8")));
         assert!(args.iter().any(|a| a.contains("seg-%05d.ts")));
+        assert!(!args.windows(2).any(|w| w[0] == "-vf"));
     }
 
     #[test]
@@ -333,11 +383,38 @@ mod tests {
             Path::new("a.mp4"),
             Path::new("out"),
             true,
+            None,
         );
         let args = args_of(&cmd);
         assert!(args.windows(2).any(|w| w == ["-c:v", "libx264"]));
         assert!(args.windows(2).any(|w| w == ["-threads", "2"]));
         assert!(!args.windows(2).any(|w| w == ["-c", "copy"]));
+    }
+
+    #[test]
+    fn slice_command_scales_only_when_transcoding() {
+        let scaled = slice_command(
+            Path::new("ffmpeg"),
+            1,
+            Path::new("a.mp4"),
+            Path::new("out"),
+            true,
+            Some(720),
+        );
+        let args = args_of(&scaled);
+        assert!(args.windows(2).any(|w| w == ["-vf", "scale=-2:720"]));
+
+        // 流拷贝不应出现缩放滤镜，否则会隐含转码。
+        let copied = slice_command(
+            Path::new("ffmpeg"),
+            1,
+            Path::new("a.mp4"),
+            Path::new("out"),
+            false,
+            Some(720),
+        );
+        let args = args_of(&copied);
+        assert!(!args.iter().any(|a| a == "-vf"));
     }
 
     #[test]

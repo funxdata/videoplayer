@@ -103,7 +103,8 @@
 - 切片必须异步：cyctron 的 libary 调用是同步主线程调用，禁止在插件内阻塞等待转码；
 - 任务模型：`prepare` 创建任务 → `task` 查询进度 → 完成后 `play` 返回 HLS URL；
 - 缓存键为「规范路径 + 大小 + mtime」，已完成直接命中；
-- 默认 `-c copy`；`transcode:true` 时转 H.264/AAC；
+- 默认 `-c copy`；`transcode:true` 时转 H.264/AAC，可用 `max_height` 限制输出高度
+  （低配机器播放 1080p 高码率掉帧时转 720p/480p）；
 - `stop` 可取消任务。
 
 ### FR-5 前端播放器
@@ -112,7 +113,10 @@
 - `play(src)` 仅调用 `player.src()`，禁止重建 `<video>` 或重新初始化 player；
 - 提供 `play` / `dispose` 最小封装，切换源时不重建 DOM；
 - 播放器尺寸自适应容器（`fluid`），保留 `controls`、`playsinline`；
-- 本地文件 `state=preparing` 时显示切片进度，完成后自动播放。
+- 本地文件 `state=preparing` 时显示切片进度，完成后自动播放；
+- 播放缓冲/停滞/错误时在提示区给出可见状态；
+- 检测到 4 核/4GB 及以下设备时默认启用“低配模式（720p）”，转码后播放；
+  URL 可用 `?lowend=1` / `?lowend=0` 强制开关。
 
 ### FR-6 多视频列表
 
@@ -171,6 +175,8 @@
 - [x] 本地文件首次播放返回 `state=preparing`，切片完成后返回 `/media/<key>/index.m3u8`。
 - [x] `media_start` 返回 RTMP 推流地址；推流后 `hls_ready=true`。
 - [x] 页面用 `?src=<HLS URL>` 能播放；切换两次源不出现整页闪烁。
+- [x] 低配机器可勾选“低配模式（720p）”；2 核及以下默认串行切片；
+      本地切片/转码在 Windows 下以低于浏览器的优先级运行。
 - [x] `cargo test --manifest-path plugin/Cargo.toml` 通过。
 - [x] `deno check web/src/app.ts` 通过。
 

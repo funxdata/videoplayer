@@ -1,5 +1,6 @@
 import {
   createVideoPlayer,
+  isLowEndDevice,
   startMedia,
   stopMedia,
   waitForMediaReady,
@@ -31,6 +32,9 @@ if (mount) {
         <label class="vp-check" for="vp-transcode">
           <input id="vp-transcode" type="checkbox" /> 转码为 H.264/AAC
         </label>
+        <label class="vp-check" for="vp-lowend">
+          <input id="vp-lowend" type="checkbox" /> 低配模式（720p）
+        </label>
       </div>
       <div class="vp-row">
         <label for="vp-stream">RTMP 推流</label>
@@ -47,6 +51,7 @@ if (mount) {
   const srcInput = document.getElementById("vp-src") as HTMLInputElement;
   const streamInput = document.getElementById("vp-stream") as HTMLInputElement;
   const transcodeInput = document.getElementById("vp-transcode") as HTMLInputElement;
+  const lowEndInput = document.getElementById("vp-lowend") as HTMLInputElement;
   const playButton = document.getElementById("vp-play") as HTMLButtonElement;
   const startButton = document.getElementById("vp-rtmp-start") as HTMLButtonElement;
   const stopButton = document.getElementById("vp-rtmp-stop") as HTMLButtonElement;
@@ -65,8 +70,10 @@ if (mount) {
     }
     try {
       setStatus("正在通过 cyctron 请求 videoplay_plugin…");
+      const lowEnd = lowEndInput.checked;
       await player.play(src, {
-        transcode: transcodeInput.checked,
+        transcode: transcodeInput.checked || lowEnd,
+        maxHeight: lowEnd ? 720 : undefined,
         onStatus: (text, kind) => {
           if (text) setStatus(text, kind);
         },
@@ -155,12 +162,16 @@ if (mount) {
   const params = new URLSearchParams(location.search);
   const initial = params.get("src")?.trim() ?? "";
   if (params.get("transcode") === "1") transcodeInput.checked = true;
+  const lowEndParam = params.get("lowend");
+  lowEndInput.checked = lowEndParam === null ? isLowEndDevice() : lowEndParam === "1";
   if (initial) {
     srcInput.value = initial;
     void play(initial);
   } else {
     setStatus(
-      "请输入播放源，或通过 ?src=<视频地址> 指定；本地文件会先由插件切片为 HLS。",
+      lowEndInput.checked
+        ? "已启用低配模式：本地文件将转码为 720p HLS 后再播放；也可取消勾选后重试。请输入播放源，或通过 ?src=<视频地址> 指定。"
+        : "请输入播放源，或通过 ?src=<视频地址> 指定；本地文件会先由插件切片为 HLS。",
     );
   }
 }

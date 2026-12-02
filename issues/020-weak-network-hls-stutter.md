@@ -2,7 +2,7 @@
 
 - 级别：P2
 - 位置：`plugin/src/utils/ffmpeg.rs`（`slice_command`）、`web/src/videoplay/play.ts`
-- 状态：open（附实测数据与对照组）
+- 状态：open（0.1.5 提供 720p 低配模式缓解；默认/自动转码、maxrate、多码率待做）
 
 ## 现象
 
@@ -147,3 +147,16 @@ buffer 持续增长到 80s。
 
 结论：处理器极低时，高码率切片的 transmux/解码压力会被放大，与网络不足叠加形成卡顿；
 转码同时降低了网络与 CPU 两侧的压力。低端设备建议默认使用转码档。
+
+## 0.1.5 进展
+
+- `play` / `prepare` 新增 `max_height`，转码时按源高度缩放（只缩不放）；
+  前端在 4 核/4GB 及以下设备默认启用“低配模式（720p）”（`?lowend=1/0` 可覆盖），
+  等效于本 issue 建议的固定质量档；
+- 2 核及以下默认串行切片、单线程转码；Windows 下切片/转码进程降为
+  `BelowNormal` 优先级，降低 CPU 侧争用；
+- 前端 `waiting` / `stalled` / `error` 会显示在状态区，便于定位弱网卡顿；
+- 缓存键包含 `max_height`，720p 与 copy/原分辨率转码互不覆盖；
+- 仍未实现：按源码率自动选择转码（`quality: auto`）、`-maxrate/-bufsize`、
+  可配置 `hls_time`、多码率 master playlist、cyctron 静态 MIME 规范化。
+  低配模式需要用户/前端显式开启，默认路径仍为 `-c copy`。
