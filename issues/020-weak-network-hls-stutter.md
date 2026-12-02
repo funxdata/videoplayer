@@ -126,3 +126,24 @@ buffer 持续增长到 80s。
 
 > 说明：headless 无 GPU 环境的 `droppedVideoFrames` 不代表真实设备，本 issue 的结论
 > 只使用 `currentTime`、`waiting/stalled` 和网络时序，不依赖掉帧数据。
+
+## 补充：CPU 降速（低端处理器）测试
+
+使用 CDP `Emulation.setCPUThrottlingRate`、`setHardwareConcurrencyOverride` 模拟低端
+处理器，**网络不限速**（排除带宽变量），每个组合播放 20 秒：
+
+| 切片 | CPU 1x | 4x | 8x | 20x | 20x + 2 核 |
+| --- | --- | --- | --- | --- | --- |
+| copy 15.9 Mbps（倍速 / waiting / 掉帧） | 0.89 / 0 / 0 | 0.88 / 0 / 0 | 0.87 / 0 / 0 | 0.88 / 0 / 18 | **0.72 / 3 / 14** |
+| transcode 2.5 Mbps（倍速 / waiting / 掉帧） | 0.99 / 0 / 0 | 0.99 / 0 / 0 | 0.99 / 0 / 0 | 1.00 / 0 / 0 | **1.00 / 0 / 0** |
+
+- CPU 4x/8x 下两档都能正常播放：copy 版无 waiting、无掉帧。
+- CPU 20x 时 copy 版 VHS 只 append 了 2 个分片（正常约 11 个），
+  缓冲从 66s 降到 18s，出现 18 帧掉帧；叠加 2 核限制后出现 3 次 waiting，
+  播放降到 0.72 倍速，`readyState` 掉到 1（缓冲耗尽）。
+- 同条件下 transcode 版仍是 1.00 倍速、0 waiting、0 掉帧、缓冲 67.8s。
+- copy 版在 1x 下也是 0.89 而非 1.00：首片
+  `transmuxedPresentationStart=1.4`，属于启动偏移，不是卡顿。
+
+结论：处理器极低时，高码率切片的 transmux/解码压力会被放大，与网络不足叠加形成卡顿；
+转码同时降低了网络与 CPU 两侧的压力。低端设备建议默认使用转码档。

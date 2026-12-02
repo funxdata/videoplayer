@@ -49,4 +49,6 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 - 分片严格串行下载：首片 8.4 MB/9.4s，第二片 10.61 MB/11.76s，均只承载 6s 内容；
 - `-hls_time 2` 对照仍为 0.40 倍速，说明缩短分片只改善首播与卡顿粒度，不解决吞吐；
 - `transcode: true` 生成约 2.5 Mbps 的 HLS 后，同带宽 0.99 倍速、0 次 waiting；
+- CPU 20x + 2 核（网络不限速）下，copy 版降到 0.72 倍速、3 次 waiting、14 帧掉帧；
+  同条件 transcode 版仍 1.00 倍速、0 waiting、0 掉帧；
 - 详见 `020-weak-network-hls-stutter.md`。
