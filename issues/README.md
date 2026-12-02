@@ -84,7 +84,7 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 | 720p 弱网播放 | 8 Mbps：30s 播放 29.9s（1.00 倍速）、0 waiting、0 掉帧 |
 | 720p 低配播放 | CPU 20x + 2 核：20s 播放 20.11s（1.00 倍速）、0 waiting、0 掉帧 |
 | web 包 0.1.5 安装 | **失败**：dytes 0.2.32（Linux）仍把导出文件写到 `web/videoplayer/<文件名>`，校验按 `assets/...` 找不到（issue 002 的导出路径问题在 Linux 同样存在） |
-| 宿主接入 | 宿主 `src/lib/videoplay.ts` 尚未透传 `maxHeight`，页面默认仍为 `-c copy`；接入后即可使用低配模式 |
+| 宿主接入 | 已接入：默认（8 核/8GB）走 copy 1080p；`?lowend=1` 或模拟 2 核/4GB 自动转码 1280×720，模式标签显示「插件 HLS · 720p」 |
 
 结论：005 的插件侧修复在 Linux 上同样成立，720p 切片在弱网（8 Mbps）与极低 CPU
 （20x + 2 核）下均无卡顿；web 包安装仍被 dytes 安装器阻塞，低配模式需宿主自行接入。
