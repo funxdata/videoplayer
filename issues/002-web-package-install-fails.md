@@ -58,3 +58,13 @@ dytes install web videoplayer --version 0.1.0 --no-init
   报 `读取文件大小失败: .../web/videoplayer/assets/css/videojs.css`。
 - 结论：发布侧（本仓）问题已解决；安装失败属于 dytes 安装器，需在 `dytescn/dytes`
   修复导出路径映射后关闭本 issue。
+
+## 校验（2026-12-02，0.1.5）
+
+- `web-v0.1.5` 已发布并进入线上索引：`dytes install web videoplayer --version 0.1.5`
+  输出 `远程版本: 0.1.5` 并开始下载 `webs/videoplayer/0.1.5/*`。
+- 本机 dytes 0.2.26 仍安装失败：下载的 `index.html` 为 1973 B（LF），安装器
+  期望 2014 B（1973 + 41 个 CRLF），报 `文件大小不匹配`；属于 dytes 在
+  Windows 上的换行/导出路径问题，不是包内容问题。
+- 建议测试机使用 dytes ≥ 0.2.32；发布侧仍保持 `web/dytes.json` 的 exports
+  与实际产物一致。

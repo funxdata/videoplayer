@@ -25,6 +25,19 @@ dytes install sys videoplay_plugin
 dytes 会一并安装 `libary/ffmpeg`、`libary/ffprobe`（Windows 为 `.exe`）。
 安装完成后直接启动 cyctron 即可切片、拉流和接收 RTMP，无需手工准备 ffmpeg。
 
+当前版本（0.1.5）的显式安装与验证：
+
+```bash
+dytes install sys videoplay_plugin --version 0.1.5
+dytes install web videoplayer --version 0.1.5
+```
+
+- 建议使用 dytes ≥ 0.2.32；旧版在 Windows 上可能把 LF 文件按 CRLF 计算大小，
+  报 `文件大小不匹配`（见 `issues/002`）；
+- 安装后 `health` 应返回 `version:"0.1.5"`、`missing:[]`，
+  `config.cpu_cores` / `config.transcode_max_height` 可用于确认低配参数；
+- 前端资源文件名应为 `assets/videoplayer_app_0_1_5.js`。
+
 ## 2. 构建与部署
 
 ```bash
