@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | 002 | dytes 安装 videoplayer web 包失败（0.1.2 索引已恢复，安装器仍失败） | P1 | 部分处理（待 dytes 修复） |
 | 004 | cyctron 任务调度与 videoplay jobs 的融合可行性 | P2 | open / 待决策（目标库 funxdata/cyctron） |
+| 020 | 弱网下 HLS 播放卡顿：copy 切片码率过高、VHS 串行整片下载 | P2 | open |
 
 > 2026-12-02 静态扫描的 001、004–019 已修复并删除：覆盖切片缓存/并发、
 > 任务生命周期、直播端口与重连、ffmpeg 探测、前端契约、发布流程与压力测试脚本。
@@ -37,7 +38,15 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 | 项 | 值 |
 | --- | --- |
 | 系统 | Ubuntu 24.04 / x86_64，无 sudo |
-| dytes | 0.2.27（本地） |
-| cyctron | dytes core 1.0.18 |
-| videoplayer | web 0.1.2；sys videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1 |
+| dytes | 0.2.32（本地） |
+| cyctron | dytes core 1.0.22 |
+| videoplayer | web 0.1.4；sys videoplay_plugin 0.1.4；ffmpeg_sidecar 6.1.1 |
 | 宿主项目 | `yumen65_screen_web`（web-tkit + cyctron 插件代理） |
+
+## 2026-12-02 弱网播放分析（020）
+
+- 8 Mbps 下 copy 切片 30 秒只播放 11.5 秒（0.39 倍速），waiting 落在 6s/12s 分片边界；
+- 分片严格串行下载：首片 8.4 MB/9.4s，第二片 10.61 MB/11.76s，均只承载 6s 内容；
+- `-hls_time 2` 对照仍为 0.40 倍速，说明缩短分片只改善首播与卡顿粒度，不解决吞吐；
+- `transcode: true` 生成约 2.5 Mbps 的 HLS 后，同带宽 0.99 倍速、0 次 waiting；
+- 详见 `020-weak-network-hls-stutter.md`。
