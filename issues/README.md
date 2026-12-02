@@ -67,3 +67,24 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 - 验证：43 项 Rust 测试、`deno check`、720p 转码与 copy 缓存键隔离、Windows
   ffmpeg `BelowNormal` 优先级、`MAX_JOBS=1` 下 copy/720p 压测全部通过。
 - 020 的“默认/自动转码、`maxrate`、可配置 `hls_time`、多码率”仍是后续项。
+
+## 2026-12-02 0.1.5 独立校验（Linux / dytes 0.2.32）
+
+宿主 `yumen65_screen_web`（Ubuntu 24.04、Chromium 155 headless）复核 0.1.5：
+
+| 校验项 | 结果 |
+| --- | --- |
+| `dytes update` 安装插件 | 通过，`libary/videoplay_plugin.so` 0.1.5 |
+| health | `version:"0.1.5"`、`missing:[]`、`cpu_cores:8`、`max_jobs:2`、`ffmpeg_threads:2`、`transcode_max_height:null` |
+| 2 核限制（`taskset -c 0,1`） | `cpu_cores:2`、`max_jobs:1`、`ffmpeg_threads:1`，符合低核默认串行 |
+| `max_height=720` 转码 | 1280×720，15 MB/98s ≈ 1.2 Mbps；缓存键 `7072e5f509d3e3b3`，与 copy（`312b719f…`）和 1080p 转码（`33ddcd6f…`）隔离 |
+| `VIDEOPLAY_TRANSCODE_MAX_HEIGHT=720` | health 显示 720；`play` 不传 `max_height` 命中同一 720p 缓存 |
+| 只缩不放 | 720p 源 + `max_height=1080` 输出仍为 1280×720 |
+| 非法 `max_height` | 100 / 5000 / `"720"` / -1 均返回 `invalid_max_height` |
+| 720p 弱网播放 | 8 Mbps：30s 播放 29.9s（1.00 倍速）、0 waiting、0 掉帧 |
+| 720p 低配播放 | CPU 20x + 2 核：20s 播放 20.11s（1.00 倍速）、0 waiting、0 掉帧 |
+| web 包 0.1.5 安装 | **失败**：dytes 0.2.32（Linux）仍把导出文件写到 `web/videoplayer/<文件名>`，校验按 `assets/...` 找不到（issue 002 的导出路径问题在 Linux 同样存在） |
+| 宿主接入 | 宿主 `src/lib/videoplay.ts` 尚未透传 `maxHeight`，页面默认仍为 `-c copy`；接入后即可使用低配模式 |
+
+结论：005 的插件侧修复在 Linux 上同样成立，720p 切片在弱网（8 Mbps）与极低 CPU
+（20x + 2 核）下均无卡顿；web 包安装仍被 dytes 安装器阻塞，低配模式需宿主自行接入。
