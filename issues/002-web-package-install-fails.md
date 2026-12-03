@@ -68,3 +68,27 @@ dytes install web videoplayer --version 0.1.0 --no-init
   Windows 上的换行/导出路径问题，不是包内容问题。
 - 建议测试机使用 dytes ≥ 0.2.32；发布侧仍保持 `web/dytes.json` 的 exports
   与实际产物一致。
+
+## 校验（2026-12-03，Linux / dytes 0.2.31）
+
+- 环境：Ubuntu 26.04（目标机 192.168.2.140），dytes 0.2.31，宿主项目
+  `yumen65_screen`（`dytes.json` 依赖 `yumen65_screen_web 0.1.0`）。
+- `dytes update` 在 Linux 上同样失败，排除 Windows 换行因素：
+
+```text
+更新 Web 资源: videoplayer (声明版本 0.1.2)
+  远程版本: 0.1.5
+  下载: webs/videoplayer/0.1.5/assets/css/videojs.css -> .../web/videoplayer/assets/css/videojs.css
+  下载进度: 100.0% (47973/47973)
+  下载完成: .../web/videoplayer/videojs.css
+  更新 videoplayer 失败: 校验失败，已删除文件: .../web/videoplayer/assets/css/videojs.css:
+      读取文件大小失败: .../web/videoplayer/assets/css/videojs.css: No such file or directory (os error 2)
+```
+
+- 下载内容完整（`videojs.css` 47973 B，sha256 与清单一致），问题仍是
+  「按 basename 落盘、按 exports 完整路径校验」；
+- `dytes update` 退出码 1，`web/videoplayer/` 残留
+  `base.css`、`videojs.css`、`videoplayer_app_0_1_5.js`、`index.html`，缺 `assets/` 子目录；
+- 已作为 I-23 记入 `dytescn/dytes` 的 `docs/issues.md`（含源码位置
+  `src/update/update_webs.rs:93-109`、`src/update/loader.rs:301-311`）。
+- 发布侧无需变更；本条目保持 open，等 dytes 修复后关闭。
