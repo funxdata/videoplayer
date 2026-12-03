@@ -283,5 +283,5 @@ dytes publish --dir web
 | `file_not_found` | 使用本地绝对路径；确认文件存在 |
 | `port_in_use` | RTMP 端口已有活跃会话，换端口或先 `media_stop` |
 | 页面 403 Origin | 用 `deno task view` 代理，或直接通过 cyctron 页面访问 |
-| 播放卡顿 | 低配机器勾选“低配模式（720p）”（或 `?lowend=1`）；再降低 `VIDEOPLAY_MAX_JOBS` / `VIDEOPLAY_FFMPEG_THREADS`，参考 stress-test |
+| 播放卡顿 | WebKit kiosk 先确认未设置 `WEBKIT_DISABLE_COMPOSITING_MODE=1`（会让 1080p 呈现帧减半，见 `issues/023`），并安装 `gstreamer1.0-plugins-bad`（补 `h264parse`/`tsdemux`）；仍卡再勾选“低配模式（720p）”（或 `?lowend=1`），并降低 `VIDEOPLAY_MAX_JOBS` / `VIDEOPLAY_FFMPEG_THREADS`，参考 stress-test |
 | 推流后无画面 | 推流端使用 H.264/AAC；查看 `.dytes/web/live/.../ffmpeg.log` |
