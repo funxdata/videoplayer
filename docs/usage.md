@@ -34,9 +34,9 @@ dytes install web videoplayer --version 0.1.5
 
 - 建议使用 dytes ≥ 0.2.32；旧版在 Windows 上可能把 LF 文件按 CRLF 计算大小，
   报 `文件大小不匹配`（见 `issues/002`）；
-- 安装后 `health` 应返回 `version:"0.1.5"`、`missing:[]`，
+- 安装后 `health` 应返回 `version:"0.1.6"`、`missing:[]`，
   `config.cpu_cores` / `config.transcode_max_height` 可用于确认低配参数；
-- 前端资源文件名应为 `assets/videoplayer_app_0_1_5.js`。
+- 前端资源文件名应为 `assets/videoplayer_app_0_1_6.js`。
 
 ## 2. 构建与部署
 
@@ -61,7 +61,7 @@ cd web && deno task pack && cd ..
 └── web/
     ├── index.html
     └── assets/
-        └── videoplayer_app_0_1_5.js
+        └── videoplayer_app_0_1_6.js
 ```
 
 手工部署时也可以把 ffmpeg/ffprobe 放进 `bin/` 或 `libary/bin/`；
