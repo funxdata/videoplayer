@@ -8,6 +8,7 @@
 | 004 | cyctron 任务调度与 videoplay jobs 的融合可行性 | P2 | open / 待决策（目标库 funxdata/cyctron） |
 | 005 | 低配电脑播放 1080p 卡顿 | P1 | 已修复（0.1.5） |
 | 020 | 弱网下 HLS 播放卡顿：copy 切片码率过高、VHS 串行整片下载 | P2 | open（0.1.5 低配模式可缓解） |
+| 021 | 0.1.1 在 kiosk 的发布与部署缺口：Linux 产物缺失、videojs 未随包、`/video-manifest` 仅 dev_server 提供 | P1 | open（宿主侧修复中） |
 
 > 2026-12-02 静态扫描的 001、004–019 已修复并删除：覆盖切片缓存/并发、
 > 任务生命周期、直播端口与重连、ffmpeg 探测、前端契约、发布流程与压力测试脚本。
