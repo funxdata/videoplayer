@@ -88,9 +88,19 @@ pub fn find_tool(tool: &str) -> Option<PathBuf> {
 
 /// 构造 ffmpeg 基础命令。
 ///
-/// `low_priority` 仅影响调度优先级（目前 Windows 生效）：本地切片/转码在
-/// 低端机上与浏览器解码争抢 CPU 时，降低优先级可明显减少播放掉帧。
+/// `low_priority` 影响调度优先级：Windows 使用 `BELOW_NORMAL_PRIORITY_CLASS`，
+/// Unix 使用 `nice -n 10`。本地切片/转码在低端机上与浏览器解码争抢 CPU 时，
+/// 降低优先级可明显减少播放掉帧。
 fn base_command(ffmpeg: &Path, low_priority: bool) -> Command {
+    #[cfg(unix)]
+    let mut cmd = if low_priority {
+        let mut cmd = Command::new("nice");
+        cmd.arg("-n").arg("10").arg(ffmpeg);
+        cmd
+    } else {
+        Command::new(ffmpeg)
+    };
+    #[cfg(not(unix))]
     let mut cmd = Command::new(ffmpeg);
     cmd.stdin(Stdio::null())
         .arg("-hide_banner")

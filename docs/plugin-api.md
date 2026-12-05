@@ -242,7 +242,16 @@ FFI-Symbol: health
 | `.ts` | `video/mp2t` | `ts` |
 | 其他 | `application/octet-stream` | `unknown` |
 
-### 5.3 错误码
+### 5.3 源分类
+
+- `http(s)://`、`rtmp://`、`rtsp://` → 远程直通；
+- `file://` 与 Windows 盘符路径 → 本地文件；
+- Unix 绝对路径：磁盘上存在 → 本地文件；`web_root` 下存在 → 站内路径；
+  `/media/`、`/live/`、`/pre/` 前缀 → 站内路径；其余 → 本地文件，
+  不存在时返回 `file_not_found`；
+- 其他相对路径 → 站内路径。
+
+### 5.4 错误码
 
 | `error` | 触发条件 |
 |---|---|

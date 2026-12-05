@@ -176,7 +176,8 @@
 - [x] `media_start` 返回 RTMP 推流地址；推流后 `hls_ready=true`。
 - [x] 页面用 `?src=<HLS URL>` 能播放；切换两次源不出现整页闪烁。
 - [x] 低配机器可勾选“低配模式（720p）”；2 核及以下默认串行切片；
-      本地切片/转码在 Windows 下以低于浏览器的优先级运行。
+      本地切片/转码在 Windows 下使用 `BELOW_NORMAL_PRIORITY_CLASS`，Linux/macOS
+      使用 `nice -n 10`，以低于浏览器的优先级运行。
 - [x] `cargo test --manifest-path plugin/Cargo.toml` 通过。
 - [x] `deno check web/src/app.ts` 通过。
 

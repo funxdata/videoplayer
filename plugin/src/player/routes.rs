@@ -10,7 +10,7 @@
 
 use crate::utils::config::Config;
 use crate::utils::jobs::{self, JobError, MediaRequest};
-use crate::utils::source::{Source, classify, guess_mime, is_safe_site_path};
+use crate::utils::source::{Source, classify_with_root, guess_mime, is_safe_site_path};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -181,7 +181,7 @@ fn play_payload(cfg: &Config, method: &str, input: &Value) -> Value {
         .filter(|m| !m.is_empty())
         .unwrap_or(guessed_mime);
 
-    let mut data = match classify(src) {
+    let mut data = match classify_with_root(src, &cfg.web_root) {
         Source::Remote => json!({
             "src": src,
             "url": src,
@@ -289,7 +289,7 @@ fn prepare_payload(cfg: &Config, method: &str, input: &Value) -> Value {
         None => return err_envelope(method, "prepare", "missing_path", "需要 path 或 src"),
     };
 
-    let path = match classify(src) {
+    let path = match classify_with_root(src, &cfg.web_root) {
         Source::Local(path) => path,
         _ => {
             return err_envelope(
@@ -534,6 +534,20 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn play_missing_local_file_returns_file_not_found() {
+        let dir = temp_dir("missing");
+        let cfg = test_cfg(dir.clone());
+        let resp = play_payload(
+            &cfg,
+            "POST",
+            &json!({"src": "/home/ubuntu/definitely-missing.mp4"}),
+        );
+        assert_eq!(resp["ok"], json!(false));
+        assert_eq!(resp["error"], json!("file_not_found"));
     }
 
     #[test]
