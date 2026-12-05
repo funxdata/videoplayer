@@ -8,10 +8,16 @@
 | 004 | cyctron 任务调度与 videoplay jobs 的融合可行性 | P2 | open / 待决策（目标库 funxdata/cyctron） |
 | 005 | 低配电脑播放 1080p 卡顿 | P1 | 已修复（0.1.5） |
 | 020 | 弱网下 HLS 播放卡顿：copy 切片码率过高、VHS 串行整片下载 | P2 | open（0.1.5 低配模式可缓解） |
-| 021 | 0.1.1 在 kiosk 的发布与部署缺口：Linux 产物缺失、videojs 未随包、`/video-manifest` 仅 dev_server 提供 | P1 | open（宿主侧修复中，线上 PR #1） |
+| 021 | 0.1.1 在 kiosk 的发布与部署缺口：Linux 产物缺失、videojs 未随包、`/video-manifest` 仅 dev_server 提供 | P1 | open（线上 PR #1 仍 open、未合并；2026-12-05 核对） |
 | 022 | 宿主集成缺少 videojs 静态资源的路径约定 | P2 | open（现场手工复制绕过） |
 | 023 | 低配 kiosk 上 1080p 卡顿：WebKit 合成开关与 GStreamer 插件缺失 | P1 | 已修复（现场配置，2026-12-03） |
 | 024 | 宿主自定义播放器时缺少可直接导入的网页插件模块 | P2 | open（宿主 yumen98 vendored 绕过，2026-12-05） |
+
+> 2026-12-05 同步线上 issue 状态：
+> GitHub 仓库当前只有 PR #1（021，分支 `issue-021-kiosk-release-gaps`），
+> 仍为 open、未合并、0 评论、1 commit；其内容已在本地 `4b89881` 同步。
+> 本地 004、020、022 在线上没有独立 issue/PR，状态保持 open，以本地记录为准。
+> 本次核对不改变这四条 issue 的正文，仅更新 021 的线上状态说明。
 
 > 2026-12-03 低配 kiosk 实测（i5-4200M / 4 线程 / Ubuntu 26.04）：
 > `WEBKIT_DISABLE_COMPOSITING_MODE=1` 使 1080p 实际呈现帧从 853 降到 414
