@@ -108,7 +108,7 @@ FFI-Symbol: health
   "interface": "health",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.5",
+    "version": "0.1.7",
     "abi": "v1",
     "arch": "x86_64",
     "interfaces": [
@@ -145,7 +145,8 @@ FFI-Symbol: health
 
 `capabilities` 中的 `local_file_slicing` / `rtmp_ingest` / `rtsp_pull` 取决于是否找到 ffmpeg。
 `missing` 列出缺失的工具（如 `["ffmpeg","ffprobe"]`），`hint` 给出安装方式；
-`arch` 为本机架构，`warnings` 在 ARM64 命中 x64 sidecar 等场景给出提示。
+`arch` 为本机架构（Linux ARM64 为 `aarch64`）；`ffmpeg_sidecar` 已提供 x86_64
+与 Linux arm64，`warnings` 只在确实命中不匹配架构时给出提示。
 
 ```json
 {
@@ -426,7 +427,7 @@ ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/demo \
   "interface": "info",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.5",
+    "version": "0.1.7",
     "abi": "v1",
     "endpoint": "/videoplay_plugin",
     "docs": ["docs/plugin-api.md", "docs/streaming.md"],

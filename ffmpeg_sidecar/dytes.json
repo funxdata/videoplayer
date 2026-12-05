@@ -15,6 +15,12 @@
       "./bin/LICENSE-ffmpeg.txt": "ffmpeg_sidecar-LICENSE.txt",
       "./NOTICE.md": "ffmpeg_sidecar-NOTICE.md"
     },
+    "arm": {
+      "./bin/ffmpeg": "ffmpeg",
+      "./bin/ffprobe": "ffprobe",
+      "./bin/LICENSE-ffmpeg.txt": "ffmpeg_sidecar-LICENSE.txt",
+      "./NOTICE.md": "ffmpeg_sidecar-NOTICE.md"
+    },
     "macos": {
       "./bin/ffmpeg": "ffmpeg",
       "./bin/ffprobe": "ffprobe",
@@ -24,5 +30,5 @@
   },
   "type": "sys",
   "uuid": "1efa7cb7-a295-4475-b947-a5f5e93d89f6",
-  "version": "6.1.1"
+  "version": "6.1.2"
 }

@@ -21,8 +21,8 @@ dytes install sys videoplay_plugin
 <cyctron 运行目录>/
 ├── bin/                       ← 兼容手工部署的旧位置
 ├── libary/
-│   ├── videoplay_plugin.dll
-│   ├── ffmpeg.exe             ← ffmpeg_sidecar（Linux/macOS 无 .exe）
+│   ├── videoplay_plugin.dll   ← Linux: videoplay_plugin.so；Linux ARM64: videoplay_plugin.alib
+│   ├── ffmpeg.exe             ← ffmpeg_sidecar（Linux/macOS/ARM 无 .exe）
 │   ├── ffprobe.exe
 │   └── ffmpeg_sidecar/        ← sidecar 包清单
 └── web/
@@ -37,7 +37,8 @@ VIDEOPLAY_FFPROBE=D:/tools/ffprobe.exe
 
 `ffmpeg_sidecar` 固定 FFmpeg 6.1.1（GPL，含 libx264），产物来源与 SHA-256 见
 [`ffmpeg_sidecar/versions.json`](../ffmpeg_sidecar/versions.json)；
-macOS 为 arm64 + x86_64 的 universal2。
+Linux ARM64 使用 `ffmpeg-linux-arm64` 产物，macOS 为 arm64 + x86_64 的 universal2。
+在 Linux ARM64 上安装需要 dytes ≥ 0.2.33（`arm` 平台键）。
 
 ##### 2. 本地文件切片
 

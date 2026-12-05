@@ -7,6 +7,7 @@
 用法：
     python scripts/fetch_ffmpeg_sidecar.py --platform windows
     python scripts/fetch_ffmpeg_sidecar.py --platform linux
+    python scripts/fetch_ffmpeg_sidecar.py --platform arm
     python scripts/fetch_ffmpeg_sidecar.py --platform macos
     python scripts/fetch_ffmpeg_sidecar.py --platform all --dry-run
 """
@@ -18,6 +19,7 @@ import gzip
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -36,7 +38,7 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "ffmpeg_sidecar" / "versions.json"
 DEFAULT_DEST = ROOT / "ffmpeg_sidecar" / "bin"
-PLATFORMS = ("windows", "linux", "macos")
+PLATFORMS = ("windows", "linux", "arm", "macos")
 
 
 def sha256_file(path: Path) -> str:
@@ -191,6 +193,10 @@ def current_platform() -> str:
     if sys.platform == "darwin":
         return "macos"
     if sys.platform.startswith("linux"):
+        # dytes 的平台键没有架构维度：Linux ARM64 单独使用 `arm`（对应 .alib）。
+        machine = platform.machine().lower()
+        if machine in ("aarch64", "arm64", "armv7l", "armv8l"):
+            return "arm"
         return "linux"
     raise SystemExit(f"不支持的平台: {sys.platform}")
 

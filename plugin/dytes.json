@@ -2,7 +2,7 @@
   "author": "funxdata",
   "description": "videoplay_plugin package",
   "dependencies-sys": {
-    "ffmpeg_sidecar": "^6.1.1"
+    "ffmpeg_sidecar": "^6.1.2"
   },
   "name": "videoplay_plugin",
   "platform-exports": {
@@ -12,11 +12,14 @@
     "linux": {
       "./target/release/libvideoplay_plugin.so": "videoplay_plugin.so"
     },
+    "arm": {
+      "./target/release/libvideoplay_plugin.so": "videoplay_plugin.alib"
+    },
     "macos": {
       "./target/release/libvideoplay_plugin.dylib": "videoplay_plugin.dylib"
     }
   },
   "type": "sys",
   "uuid": "4d10d761-c493-4fbf-9aa3-480a51af12d9",
-  "version": "0.1.6"
+  "version": "0.1.7"
 }

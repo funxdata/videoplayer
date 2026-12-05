@@ -8,7 +8,7 @@
 |---|---|---|
 | `web/` | `web` | 页面与播放器 UI（Deno + Video.js），由 cyctron 作为静态资源托管 |
 | `plugin/` | `sys` | `videoplay_plugin`，Rust cdylib，经 cyctron libary 机制提供播放控制、切片与推流接收能力 |
-| `ffmpeg_sidecar/` | `sys` | 随包提供三平台 ffmpeg/ffprobe；由 `videoplay_plugin` 的 `dependencies-sys` 自动安装 |
+| `ffmpeg_sidecar/` | `sys` | 随包提供四平台（windows / linux / arm / macos）ffmpeg/ffprobe；`arm` 为 Linux ARM64；由 `videoplay_plugin` 的 `dependencies-sys` 自动安装 |
 
 > **不使用 nginx / SRS**。媒体内核是随包携带的 ffmpeg，由插件以子进程管理；HLS 产物写入 `web/`，由 cyctron 静态托管。
 

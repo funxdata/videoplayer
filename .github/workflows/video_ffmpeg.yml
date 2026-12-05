@@ -1,11 +1,14 @@
 name: Video FFmpeg Sidecar
 
 # 发布 sys 包 ffmpeg_sidecar，供 videoplay_plugin 通过 dependencies-sys 自动安装。
-#   git tag ffmpeg-v6.1.1
-#   git push origin ffmpeg-v6.1.1
+#   git tag ffmpeg-v6.1.2
+#   git push origin ffmpeg-v6.1.2
 #
 # 版本以 ffmpeg_sidecar/dytes.json 为准，tag 只负责触发与版本校验。
 # 产物由 scripts/fetch_ffmpeg_sidecar.py 从固定 release 下载，并校验 SHA-256。
+#
+# 平台键与 dytes 一致：windows / linux / arm / macos。
+# `arm` 表示 Linux ARM64；dytes v0.2.33+ 才支持该平台。
 
 on:
   push:
@@ -17,9 +20,13 @@ permissions:
   contents: read
 
 concurrency:
-  # 三个平台共用同一个包索引，必须串行更新 packages.json。
+  # 四个平台共用同一个包索引，必须串行更新 packages.json。
   group: video-ffmpeg-publish
   cancel-in-progress: false
+
+env:
+  # v0.2.33 起支持 Linux ARM64（arm 平台）。
+  DYTES_VERSION: v0.2.33
 
 jobs:
   publish:
@@ -27,8 +34,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows, linux, macos]
-    runs-on: ${{ matrix.platform == 'windows' && 'windows-latest' || matrix.platform == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+        include:
+          - platform: windows
+            runner: windows-latest
+          - platform: linux
+            runner: ubuntu-latest
+          # 桌面 Linux ARM64；使用 22.04 保持 glibc 2.35 基线。
+          - platform: arm
+            runner: ubuntu-22.04-arm
+          - platform: macos
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -65,18 +81,30 @@ jobs:
                   f"dytes.json version {pkg['version']} != "
                   f"versions.json.package_version {lock['package_version']}"
               )
-          if pkg["version"] != lock["ffmpeg_version"]:
-              raise SystemExit(
-                  f"dytes.json version {pkg['version']} != "
-                  f"versions.json.ffmpeg_version {lock['ffmpeg_version']}"
-              )
-          print("versions ok:", pkg["version"])
+          # 包版本独立于上游 ffmpeg 版本：新增平台产物时只升 package_version。
+          if not lock.get("ffmpeg_version"):
+              raise SystemExit("versions.json 缺少 ffmpeg_version")
+          print("versions ok:", pkg["version"], "(ffmpeg", lock["ffmpeg_version"] + ")")
           PY
 
       - name: Fetch ffmpeg sidecar
         env:
           PYTHONIOENCODING: utf-8
         run: python scripts/fetch_ffmpeg_sidecar.py --platform ${{ matrix.platform }}
+
+      # 防止 arm job 实际跑在 x86 runner 上：产物必须是 aarch64 ELF。
+      - name: Verify arm64 binary
+        if: matrix.platform == 'arm'
+        shell: bash
+        run: |
+          set -euo pipefail
+          file ffmpeg_sidecar/bin/ffmpeg
+          file ffmpeg_sidecar/bin/ffmpeg | grep -q 'aarch64' || {
+            echo "::error::ffmpeg_sidecar/bin/ffmpeg 不是 aarch64 产物"; exit 1;
+          }
+          file ffmpeg_sidecar/bin/ffprobe | grep -q 'aarch64' || {
+            echo "::error::ffmpeg_sidecar/bin/ffprobe 不是 aarch64 产物"; exit 1;
+          }
 
       # ffmpeg-static 的 macOS 产物是单架构；脚本已用 lipo 合并为 universal2。
       - name: Verify macOS universal binary
@@ -89,6 +117,26 @@ jobs:
           lipo -archs ffmpeg_sidecar/bin/ffprobe | grep -q x86_64
 
       - name: Publish with dytes
+        if: matrix.platform != 'arm'
         uses: dytescn/dytes@v0.2.31
         with:
           dir: ffmpeg_sidecar
+
+      # dytes Action 不提供 ARM 发布资产，arm job 下载对应 CLI 后直接执行。
+      - name: Publish arm with dytes
+        if: matrix.platform == 'arm'
+        shell: bash
+        env:
+          DYTES_PLATFORM: arm
+          DYTES_S3_ENDPOINT: ${{ secrets.UPYUN_ENDPOINT }}
+          DYTES_S3_BUCKET: ${{ secrets.UPYUN_BUCKET }}
+          DYTES_S3_ACCESS_KEY: ${{ secrets.UPYUN_API_KEY }}
+          DYTES_S3_SECRET_KEY: ${{ secrets.UPYUN_API_SECRET }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/dytescn/dytes/releases/download/${DYTES_VERSION}/dytes-arm.arm"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+            "${url}" -o "${RUNNER_TEMP}/dytes"
+          chmod +x "${RUNNER_TEMP}/dytes"
+          "${RUNNER_TEMP}/dytes" --version
+          "${RUNNER_TEMP}/dytes" publish --dir ffmpeg_sidecar --platform arm

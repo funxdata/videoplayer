@@ -85,17 +85,21 @@ fn health_payload(cfg: &Config, method: &str) -> Value {
         missing.push("ffprobe");
     }
 
-    // ffmpeg_sidecar 目前只提供 x86_64（macOS 为 universal2）；ARM 设备命中
-    // 包内 sidecar 时给出可读警告（issue 018）。
+    // ffmpeg_sidecar 提供 x86_64 与 Linux arm64（macOS 为 universal2）；
+    // 命中包内 sidecar 但架构不匹配时给出可读警告（issue 018）。
     let mut warnings = Vec::new();
+    let arch = std::env::consts::ARCH;
     let bundled = cfg
         .ffmpeg
         .as_ref()
         .is_some_and(|path| path.to_string_lossy().contains("libary"));
-    if bundled && std::env::consts::ARCH != "x86_64" {
+    let bundled_arch_supported = arch == "x86_64"
+        || (cfg!(target_os = "linux") && arch == "aarch64")
+        || (cfg!(target_os = "macos") && arch == "aarch64");
+    if bundled && !bundled_arch_supported {
         warnings.push(format!(
-            "当前 ffmpeg_sidecar 仅提供 x86_64，本机架构为 {}；请改用匹配架构的 ffmpeg",
-            std::env::consts::ARCH
+            "当前 ffmpeg_sidecar 不提供 {} 架构的产物；请改用匹配架构的 ffmpeg",
+            arch
         ));
     }
 

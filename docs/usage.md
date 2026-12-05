@@ -25,17 +25,19 @@ dytes install sys videoplay_plugin
 dytes 会一并安装 `libary/ffmpeg`、`libary/ffprobe`（Windows 为 `.exe`）。
 安装完成后直接启动 cyctron 即可切片、拉流和接收 RTMP，无需手工准备 ffmpeg。
 
-当前版本（0.1.5）的显式安装与验证：
+当前版本（插件 0.1.7 / web 0.1.6）的显式安装与验证：
 
 ```bash
-dytes install sys videoplay_plugin --version 0.1.5
-dytes install web videoplayer --version 0.1.5
+dytes install sys videoplay_plugin --version 0.1.7
+dytes install web videoplayer --version 0.1.6
 ```
 
-- 建议使用 dytes ≥ 0.2.32；旧版在 Windows 上可能把 LF 文件按 CRLF 计算大小，
-  报 `文件大小不匹配`（见 `issues/002`）；
-- 安装后 `health` 应返回 `version:"0.1.6"`、`missing:[]`，
+- 建议使用 dytes ≥ 0.2.33；Linux ARM64 必须 ≥ 0.2.33（旧版没有 `arm`
+  平台键），Windows 旧版还可能把 LF 文件按 CRLF 计算大小，报
+  `文件大小不匹配`（见 `issues/002`）；
+- 安装后 `health` 应返回 `version:"0.1.7"`、`missing:[]`，
   `config.cpu_cores` / `config.transcode_max_height` 可用于确认低配参数；
+   Linux ARM64 的 `arch` 为 `aarch64`，`warnings` 应为空；
 - 前端资源文件名应为 `assets/videoplayer_app_0_1_6.js`。
 
 ## 2. 构建与部署
@@ -246,22 +248,23 @@ python scripts/stress_play.py --skip-rtmp
 
 | 包 | workflow | 发布 tag |
 |---|---|---|
-| `ffmpeg_sidecar/`（sys） | `.github/workflows/video_ffmpeg.yml` | `ffmpeg-v6.1.1` |
-| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.5` |
-| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.5` |
+| `ffmpeg_sidecar/`（sys） | `.github/workflows/video_ffmpeg.yml` | `ffmpeg-v6.1.2` |
+| `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.7` |
+| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.6` |
 
 ```bash
 # 先发布 ffmpeg sidecar，再发布依赖它的插件
-git tag ffmpeg-v6.1.1 && git push origin ffmpeg-v6.1.1
-git tag plugin-v0.1.5 && git push origin plugin-v0.1.5
+git tag ffmpeg-v6.1.2 && git push origin ffmpeg-v6.1.2
+git tag plugin-v0.1.7 && git push origin plugin-v0.1.7
 
-# 前端单独发布（当前版本 0.1.5）
-git tag web-v0.1.5 && git push origin web-v0.1.5
+# 前端单独发布（当前版本 0.1.6）
+git tag web-v0.1.6 && git push origin web-v0.1.6
 ```
 
 `ffmpeg_sidecar` 的产物由 `scripts/fetch_ffmpeg_sidecar.py` 从固定 release 下载并校验 SHA-256；
-macOS 会合并 arm64 + x86_64 为 universal2。发布顺序必须是 sidecar 先于插件，
-否则消费方安装插件时传递依赖尚未上线（dytes 只会告警）。
+`arm` 平台对应 Linux ARM64（`ffmpeg-linux-arm64.gz`），macOS 会合并 arm64 + x86_64 为
+universal2。发布顺序必须是 sidecar 先于插件，否则消费方安装插件时传递依赖尚未上线
+（dytes 只会告警）。
 
 不再支持统一 `v*` tag：插件、web、sidecar 版本各自独立，请分别推送
 `plugin-v*` / `web-v*` / `ffmpeg-v*`。

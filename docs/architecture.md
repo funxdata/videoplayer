@@ -168,8 +168,8 @@ plugin/src/
 │   ├── media/           ← 本地切片产物（运行时生成，已 gitignore）
 │   └── live/            ← 推流/拉流 HLS 产物（运行时生成，已 gitignore）
 ├── libary/
-│   ├── videoplay_plugin.dll
-│   ├── ffmpeg(.exe)     ← ffmpeg_sidecar sys 包（dytes 平铺安装）
+│   ├── videoplay_plugin.dll   ← Linux: .so；Linux ARM64: .alib
+│   ├── ffmpeg(.exe)           ← ffmpeg_sidecar sys 包（dytes 平铺安装）
 │   ├── ffprobe(.exe)
 │   └── ffmpeg_sidecar/  ← sidecar 包清单
 └── bin/                 ← 兼容手工部署的旧位置
@@ -177,7 +177,7 @@ plugin/src/
 
 - `libary/` 被 cyctron 的 `.gitignore` 忽略，插件产物不入库；
 - 覆盖 DLL 后必须重启 cyctron（句柄缓存）；
-- 插件与 cyctron 架构一致（Windows x64 / Linux x64 / macOS universal）；
+- 插件与 cyctron 架构一致（Windows x64 / Linux x64 / Linux arm64 / macOS universal2）；
 - 发布使用 dytes：`web` 包（type `web`）与 `plugin` 包（type `sys`），各自 `dytes.json` 由 `dytes init` 生成；
 - ffmpeg/ffprobe 由独立 `ffmpeg_sidecar` sys 包提供，`videoplay_plugin` 通过
   `dependencies-sys` 声明依赖；dytes 把 sys 包导出文件平铺到 `libary/`，

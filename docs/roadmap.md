@@ -73,12 +73,12 @@ web/media/<cache_key>/
 4. **多视频列表**：元数据列表 + 按需切片；
 5. **转码策略**：编码探测后自动决定 copy/transcode；0.1.5 已提供
    `max_height` 720p 低配模式与低核默认串行，自动探测仍待做；
-6. **打包**：✅ 已拆出独立 `ffmpeg_sidecar` sys 包，三平台产物由 CI 固定版本下载并校验。
+6. **打包**：✅ 已拆出独立 `ffmpeg_sidecar` sys 包，windows / linux / arm / macos 四平台产物由 CI 固定版本下载并校验。
 
 ## M5：ffmpeg 分发（已实施）
 
-- `ffmpeg_sidecar/`：sys 包，按 `windows` / `linux` / `macos` 导出
-  `ffmpeg`、`ffprobe` 与许可证；
+- `ffmpeg_sidecar/`：sys 包，按 `windows` / `linux` / `arm` / `macos` 导出
+  `ffmpeg`、`ffprobe` 与许可证（`arm` 为 Linux ARM64，dytes ≥ 0.2.33）；
 - `videoplay_plugin` 的 `dytes.json` 增加 `dependencies-sys.ffmpeg_sidecar`，
   消费方只执行 `dytes install sys videoplay_plugin` 即可获得完整运行环境；
 - `scripts/fetch_ffmpeg_sidecar.py`：固定 release + SHA-256 校验，

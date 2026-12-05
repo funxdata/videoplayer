@@ -1,5 +1,5 @@
 {
-  "package_version": "6.1.1",
+  "package_version": "6.1.2",
   "ffmpeg_version": "6.1.1",
   "release": "b6.1.1",
   "base_url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1",
@@ -37,6 +37,24 @@
       ],
       "license": {
         "asset": "linux-x64.LICENSE",
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
+    "arm": {
+      "files": [
+        {
+          "asset": "ffmpeg-linux-arm64.gz",
+          "sha256": "754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0",
+          "output": "ffmpeg"
+        },
+        {
+          "asset": "ffprobe-linux-arm64.gz",
+          "sha256": "2ab6aba60ee84412dff9188720703376cb4e7aaf7e0b5e43aa8249f2acae5bf8",
+          "output": "ffprobe"
+        }
+      ],
+      "license": {
+        "asset": "linux-arm64.LICENSE",
         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
       }
     },
