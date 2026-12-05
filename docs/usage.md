@@ -25,11 +25,11 @@ dytes install sys videoplay_plugin
 dytes 会一并安装 `libary/ffmpeg`、`libary/ffprobe`（Windows 为 `.exe`）。
 安装完成后直接启动 cyctron 即可切片、拉流和接收 RTMP，无需手工准备 ffmpeg。
 
-当前版本（插件 0.1.7 / web 0.1.6）的显式安装与验证：
+当前版本（插件 0.1.7 / web 0.1.7）的显式安装与验证：
 
 ```bash
 dytes install sys videoplay_plugin --version 0.1.7
-dytes install web videoplayer --version 0.1.6
+dytes install web videoplayer --version 0.1.7
 ```
 
 - 建议使用 dytes ≥ 0.2.33；Linux ARM64 必须 ≥ 0.2.33（旧版没有 `arm`
@@ -38,7 +38,7 @@ dytes install web videoplayer --version 0.1.6
 - 安装后 `health` 应返回 `version:"0.1.7"`、`missing:[]`，
   `config.cpu_cores` / `config.transcode_max_height` 可用于确认低配参数；
    Linux ARM64 的 `arch` 为 `aarch64`，`warnings` 应为空；
-- 前端资源文件名应为 `assets/videoplayer_app_0_1_6.js`。
+- 前端资源文件名应为 `assets/videoplayer_app_0_1_7.js`。
 
 ## 2. 构建与部署
 
@@ -63,7 +63,7 @@ cd web && deno task pack && cd ..
 └── web/
     ├── index.html
     └── assets/
-        └── videoplayer_app_0_1_6.js
+        └── videoplayer_app_0_1_7.js
 ```
 
 手工部署时也可以把 ffmpeg/ffprobe 放进 `bin/` 或 `libary/bin/`；
@@ -175,6 +175,35 @@ cd web && CYCTRON_TOKEN=secret deno task view
 带到插件请求（`Authorization: Bearer`）与本地 HLS 地址（`?token=`）；
 外部绝对媒体地址不会附加 token。
 
+### 4.5 宿主自定义 UI 集成
+
+内置的 `assets/videoplayer_app_0_1_7.js` 是完整 demo 页面（播放源输入框、RTMP 控件），
+不是可复用库。宿主自定义 UI（播放列表、自动连播、主题）时，请复用
+`web/src/videoplay/play.ts`：
+
+- web 0.1.7 起，包的 `exports` 增加
+  `"./src/videoplay/play.ts": "src/videoplay/play.ts"`；通过 dytes 安装后通常位于
+  `web/videoplayer/src/videoplay/play.ts`，可直接在 Deno 宿主中 import，
+  升级时随包更新，无需复制源码。
+- 若 dytes 的 web 包安装问题（issue 002）尚未修复，可手工复制同版本的
+  `web/src/videoplay/play.ts` 到宿主，并记录 sha256 以便升级比对。
+- 宿主需自行引入 `assets/videojs.min.js` 与 `assets/css/videojs.css`；
+  `play.ts` 依赖全局 `videojs`，不把播放器打进包。
+- 宿主需提供与页面同源的 `/videoplay_plugin`、`/media/*`、`/live/*` 代理，
+  可参考 `web/dev_server.ts`；cyctron token 通过 `Authorization: Bearer`
+  （插件请求）与 `?token=`（HLS）传递。
+- 常用导出：`requestPlay`、`prepare`、`waitForTask`、`startMedia`、`mediaStatus`、
+  `stopMedia`、`waitForMediaReady`、`createVideoPlayer`、`isLowEndDevice`。
+
+示例（Deno，路径按宿主实际安装位置调整）：
+
+```ts
+import { createVideoPlayer } from "../videoplayer/src/videoplay/play.ts";
+
+const player = createVideoPlayer(document.getElementById("player")!);
+await player.play("/video/01.mp4", { maxHeight: 720, transcode: true });
+```
+
 ## 5. HTTP API
 
 ```bash
@@ -250,15 +279,15 @@ python scripts/stress_play.py --skip-rtmp
 |---|---|---|
 | `ffmpeg_sidecar/`（sys） | `.github/workflows/video_ffmpeg.yml` | `ffmpeg-v6.1.2` |
 | `plugin/`（sys） | `.github/workflows/video_plugin.yml` | `plugin-v0.1.7` |
-| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.6` |
+| `web/`（web） | `.github/workflows/video_web.yml` | `web-v0.1.7` |
 
 ```bash
 # 先发布 ffmpeg sidecar，再发布依赖它的插件
 git tag ffmpeg-v6.1.2 && git push origin ffmpeg-v6.1.2
 git tag plugin-v0.1.7 && git push origin plugin-v0.1.7
 
-# 前端单独发布（当前版本 0.1.6）
-git tag web-v0.1.6 && git push origin web-v0.1.6
+# 前端单独发布（当前版本 0.1.7）
+git tag web-v0.1.7 && git push origin web-v0.1.7
 ```
 
 `ffmpeg_sidecar` 的产物由 `scripts/fetch_ffmpeg_sidecar.py` 从固定 release 下载并校验 SHA-256；

@@ -3,7 +3,7 @@
 - 级别：P2
 - 发现日期：2026-12-05
 - 位置：`web/dytes.json` 的 `exports`、`web/src/videoplay/play.ts`
-- 状态：open（宿主 `yumen98_screen_web` 已手工 vendored 绕过）
+- 状态：已处理（web 0.1.7：`exports` 增加 `play.ts`，并补宿主集成文档）
 - 关联：002（web 包 dytes 安装失败）、022（videojs 静态资源路径约定）
 
 ## 现象
@@ -54,3 +54,12 @@ npm / JSR 包。
   `/video-manifest`；
 - 实测环境：cyctron 1.0.23 + videoplay_plugin 0.1.7 + ffmpeg_sidecar 6.1.2，
   HLS 切片、自动连播与循环选中均正常。
+
+## 处理结果（web 0.1.7，2026-12-05）
+
+- `web/dytes.json` 的 `exports` 增加
+  `"./src/videoplay/play.ts": "src/videoplay/play.ts"`，宿主安装后可直接引用
+  同版本源码；
+- `docs/usage.md` 新增「4.5 宿主自定义 UI 集成」，说明直接引用 / 复制 / 代理 /
+  Video.js 资源约定；
+- 随 `web-v0.1.7` 发布；长期方案（独立 npm/JSR 模块）仍未实施，见「建议 3」。

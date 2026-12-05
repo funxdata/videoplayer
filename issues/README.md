@@ -11,7 +11,7 @@
 | 021 | 0.1.1 在 kiosk 的发布与部署缺口：Linux 产物缺失、videojs 未随包、`/video-manifest` 仅 dev_server 提供 | P1 | open（线上 PR #1 仍 open、未合并；2026-12-05 核对） |
 | 022 | 宿主集成缺少 videojs 静态资源的路径约定 | P2 | open（现场手工复制绕过） |
 | 023 | 低配 kiosk 上 1080p 卡顿：WebKit 合成开关与 GStreamer 插件缺失 | P1 | 已修复（现场配置，2026-12-03） |
-| 024 | 宿主自定义播放器时缺少可直接导入的网页插件模块 | P2 | open（宿主 yumen98 vendored 绕过，2026-12-05） |
+| 024 | 宿主自定义播放器时缺少可直接导入的网页插件模块 | P2 | 已处理（web 0.1.7：exports + 集成文档，2026-12-05） |
 
 > 2026-12-05 同步线上 issue 状态：
 > GitHub 仓库当前只有 PR #1（021，分支 `issue-021-kiosk-release-gaps`），
