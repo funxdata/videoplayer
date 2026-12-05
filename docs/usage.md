@@ -204,6 +204,40 @@ const player = createVideoPlayer(document.getElementById("player")!);
 await player.play("/video/01.mp4", { maxHeight: 720, transcode: true });
 ```
 
+### 4.6 离线预切片（推荐用于 kiosk / 低配设备）
+
+固定视频可以在部署阶段预先切片，避免运行时切片占用 CPU、产生等待：
+
+```bash
+# 720p HLS（4 秒分片，关键帧对齐）
+python scripts/preslice.py \
+  --src /data/videos \
+  --out .dytes/env/web/pre \
+  --height 720 --hls-time 4
+
+# 同时生成 720p MP4，供 WebKitGTK / screen 的原生 <video> 播放
+python scripts/preslice.py \
+  --src /data/videos \
+  --out .dytes/env/web/pre \
+  --height 720 --hls-time 4 --mp4
+```
+
+- 默认生成 `<out>/<slug>/index.m3u8`、分片和 `<out>/manifest.json`；
+- `--mp4` 额外生成 `<out>/<slug>.mp4`（`faststart`）；
+- 输出目录应位于 cyctron web root 下，前端可直接播放
+  `/pre/<slug>/index.m3u8` 或 `/pre/<slug>.mp4`；
+- 也可以把 `/pre/...` 站内路径传给 `play`，插件会按直通 URL 返回；
+- `--height 0` 表示流拷贝；`--maxrate 3M` 可限制码率；
+- RK3588 测试机上 `h264_v4l2m2m` 无法打开编码设备，预切片默认使用
+  `libx264`（约 35 秒处理 97 秒 1080p → 720p）。
+
+播放内核选择：
+
+| 内核 | HLS 切片 | 1080p 原生 MP4 | 建议 |
+|---|---|---|---|
+| Chromium（RK MPP） | ✅ 25 fps，0 丢帧 | ✅ 25 fps，0 丢帧 | 优先；GPU/硬解均可用 |
+| WebKitGTK（screen） | ❌ 卡在首帧 | ⚠️ 1080p 约 1 fps | 用预切片 720p MP4，避免 HLS |
+
 ## 5. HTTP API
 
 ```bash
