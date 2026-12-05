@@ -92,3 +92,24 @@ dytes install web videoplayer --version 0.1.0 --no-init
 - 已作为 I-23 记入 `dytescn/dytes` 的 `docs/issues.md`（含源码位置
   `src/update/update_webs.rs:93-109`、`src/update/loader.rs:301-311`）。
 - 发布侧无需变更；本条目保持 open，等 dytes 修复后关闭。
+
+## 校验（2026-12-05，Windows / dytes 0.2.33）
+
+- 环境：Windows 11，dytes **0.2.33**（`self-update --check` 显示为当前最新），
+  宿主 `yumen98_screen_web`（web-tkit + `.dytes/env` 运行目录）。
+- `dytes test` 与 `dytes update --dir .dytes/env` 均在安装 web 0.1.6 时失败：
+
+```text
+下载: webs/videoplayer/0.1.6/assets/css/base.css -> .../.dytes/env/web/videoplayer/assets/css/base.css
+下载完成: .../.dytes/env/web/videoplayer/base.css
+更新 videoplayer 失败: 校验失败，已删除文件: .../web/videoplayer/assets/css/base.css:
+    读取文件大小失败: .../web/videoplayer/assets/css/base.css: 系统找不到指定的路径。 (os error 3)
+```
+
+- 0.2.26 的 `index.html` 1973 / 2014 B 大小不匹配在 0.2.33 下不再出现，
+  但「按 basename 落盘、按 `exports` 完整路径校验」的核心问题仍在，只是报错点
+  从 `index.html` 移到了 `assets/css/base.css`。
+- 同一环境下 core/sys 安装正常：cyctron 1.0.23、videoplay_plugin 0.1.7、
+  ffmpeg_sidecar 6.1.2；health 为 `version:"0.1.7"`、`missing:[]`。
+- 结论：仍需在 dytes 侧修复；发布侧保持 `web/dytes.json` 键与产物一致即可。
+  宿主暂时只能复制 web 包资源（见 024）。

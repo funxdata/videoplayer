@@ -4,13 +4,14 @@
 
 | 编号 | 标题 | 级别 | 状态 |
 | --- | --- | --- | --- |
-| 002 | dytes 安装 videoplayer web 包失败（0.1.2 索引已恢复，安装器仍失败） | P1 | 部分处理（待 dytes 修复，见 dytes I-23；2026-12-03 Linux/0.2.31 复验） |
+| 002 | dytes 安装 videoplayer web 包失败（0.1.2 索引已恢复，安装器仍失败） | P1 | 部分处理（待 dytes 修复，见 dytes I-23；2026-12-05 Windows/0.2.33 复验仍失败） |
 | 004 | cyctron 任务调度与 videoplay jobs 的融合可行性 | P2 | open / 待决策（目标库 funxdata/cyctron） |
 | 005 | 低配电脑播放 1080p 卡顿 | P1 | 已修复（0.1.5） |
 | 020 | 弱网下 HLS 播放卡顿：copy 切片码率过高、VHS 串行整片下载 | P2 | open（0.1.5 低配模式可缓解） |
 | 021 | 0.1.1 在 kiosk 的发布与部署缺口：Linux 产物缺失、videojs 未随包、`/video-manifest` 仅 dev_server 提供 | P1 | open（宿主侧修复中，线上 PR #1） |
 | 022 | 宿主集成缺少 videojs 静态资源的路径约定 | P2 | open（现场手工复制绕过） |
 | 023 | 低配 kiosk 上 1080p 卡顿：WebKit 合成开关与 GStreamer 插件缺失 | P1 | 已修复（现场配置，2026-12-03） |
+| 024 | 宿主自定义播放器时缺少可直接导入的网页插件模块 | P2 | open（宿主 yumen98 vendored 绕过，2026-12-05） |
 
 > 2026-12-03 低配 kiosk 实测（i5-4200M / 4 线程 / Ubuntu 26.04）：
 > `WEBKIT_DISABLE_COMPOSITING_MODE=1` 使 1080p 实际呈现帧从 853 降到 414
@@ -100,3 +101,17 @@ videoplay_plugin 0.1.3；ffmpeg_sidecar 6.1.1；宿主项目 `yumen65_screen_web
 
 结论：005 的插件侧修复在 Linux 上同样成立，720p 切片在弱网（8 Mbps）与极低 CPU
 （20x + 2 核）下均无卡顿；web 包安装仍被 dytes 安装器阻塞，低配模式需宿主自行接入。
+
+## 2026-12-05 宿主 yumen98 集成复验（002 / 024）
+
+- dytes **0.2.33**（当前最新）在 Windows 上安装 web 0.1.6 仍失败：
+  `assets/css/base.css` 下载后落到 `web/videoplayer/base.css`，校验按
+  `assets/css/base.css` 查找，报 `os error 3`；0.2.26 的 `index.html` 大小不匹配
+  不再出现，但「basename 落盘 / exports 完整路径校验」的核心问题仍在。
+- core/sys 安装正常：cyctron 1.0.23、videoplay_plugin 0.1.7、ffmpeg_sidecar 6.1.2；
+  health 为 `version:"0.1.7"`、`missing:[]`、`local_file_slicing:true`。
+- 宿主 `yumen98_screen_web` 以 `.dytes/env` 作为运行目录（cyctron、libary、
+  web/HLS 输出都在其中），`dev_server.ts` 以该目录为 cwd 启动 cyctron；
+  1080p copy 切片、自动连播与列表循环实测通过。
+- 新增 024：web 包只发布 demo 页面，宿主自定义 UI 需要复制
+  `web/src/videoplay/play.ts`；建议在 `exports` 或 `docs/usage.md` 中明确该集成方式。
