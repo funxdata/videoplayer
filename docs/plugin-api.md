@@ -108,7 +108,7 @@ FFI-Symbol: health
   "interface": "health",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "abi": "v1",
     "arch": "x86_64",
     "interfaces": [
@@ -436,7 +436,7 @@ ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/demo \
   "interface": "info",
   "data": {
     "name": "videoplay_plugin",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "abi": "v1",
     "endpoint": "/videoplay_plugin",
     "docs": ["docs/plugin-api.md", "docs/streaming.md"],
