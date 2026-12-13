@@ -1,5 +1,5 @@
 {
-  "package_version": "6.1.2",
+  "package_version": "6.1.3",
   "ffmpeg_version": "6.1.1",
   "release": "b6.1.1",
   "base_url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1",
