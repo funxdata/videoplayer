@@ -26,7 +26,7 @@ concurrency:
 
 env:
   # v0.2.33 起支持 Linux ARM64（arm 平台）。
-  DYTES_VERSION: v0.2.33
+  DYTES_VERSION: v0.3.1
 
 jobs:
   test:
@@ -105,7 +105,7 @@ jobs:
       # command 默认 publish；dir 指向包目录，产物路径由 plugin/dytes.json 决定。
       - name: Publish with dytes
         if: matrix.platform != 'arm'
-        uses: dytescn/dytes@v0.2.31
+        uses: dytescn/dytes@v0.3.1
         with:
           dir: plugin
 
