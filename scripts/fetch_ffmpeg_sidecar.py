@@ -5,9 +5,9 @@
 每个平台只下载自己的文件；macOS 会下载 arm64 与 x86_64 两份并用 lipo 合并。
 
 用法：
-    python scripts/fetch_ffmpeg_sidecar.py --platform windows
-    python scripts/fetch_ffmpeg_sidecar.py --platform linux
-    python scripts/fetch_ffmpeg_sidecar.py --platform arm
+    python scripts/fetch_ffmpeg_sidecar.py --platform windows_x64
+    python scripts/fetch_ffmpeg_sidecar.py --platform linux_x64
+    python scripts/fetch_ffmpeg_sidecar.py --platform linux_arm64
     python scripts/fetch_ffmpeg_sidecar.py --platform macos
     python scripts/fetch_ffmpeg_sidecar.py --platform all --dry-run
 """
@@ -38,7 +38,7 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "ffmpeg_sidecar" / "versions.json"
 DEFAULT_DEST = ROOT / "ffmpeg_sidecar" / "bin"
-PLATFORMS = ("windows", "linux", "arm", "macos")
+PLATFORMS = ("windows_x64", "linux_x64", "linux_arm64", "macos")
 
 
 def sha256_file(path: Path) -> str:
@@ -189,15 +189,14 @@ def fetch_platform(
 
 def current_platform() -> str:
     if sys.platform.startswith("win"):
-        return "windows"
+        return "windows_x64"
     if sys.platform == "darwin":
         return "macos"
     if sys.platform.startswith("linux"):
-        # dytes 的平台键没有架构维度：Linux ARM64 单独使用 `arm`（对应 .alib）。
         machine = platform.machine().lower()
         if machine in ("aarch64", "arm64", "armv7l", "armv8l"):
-            return "arm"
-        return "linux"
+            return "linux_arm64"
+        return "linux_x64"
     raise SystemExit(f"不支持的平台: {sys.platform}")
 
 

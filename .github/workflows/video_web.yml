@@ -58,6 +58,8 @@ jobs:
         run: deno task pack
 
       - name: Publish with dytes
-        uses: dytescn/dytes@v0.3.1
+        env:
+          DYTES_PLATFORM: ${{ matrix.platform }}
+        uses: dytescn/dytes@v0.3.14
         with:
           dir: web

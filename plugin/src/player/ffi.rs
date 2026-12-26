@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn writes_json_into_host_buffer() {
         let input = b"{\"src\":\"https://cdn/a.m3u8\"}\0";
-        let mut buffer = vec![0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 1024 * 1024];
         let rc = post_play(
             input.as_ptr() as *const c_char,
             buffer.as_mut_ptr() as *mut c_char,

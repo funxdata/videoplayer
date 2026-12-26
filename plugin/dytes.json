@@ -6,20 +6,23 @@
   },
   "name": "videoplay_plugin",
   "platform-exports": {
-    "windows": {
+    "windows_x64": {
       "./target/release/videoplay_plugin.dll": "videoplay_plugin.dll"
     },
-    "linux": {
+    "linux_x64": {
       "./target/release/libvideoplay_plugin.so": "videoplay_plugin.so"
     },
-    "arm": {
+    "linux_arm64": {
       "./target/release/libvideoplay_plugin.so": "videoplay_plugin.alib"
     },
-    "macos": {
+    "macos_x64": {
+      "./target/release/libvideoplay_plugin.dylib": "videoplay_plugin.dylib"
+    },
+    "macos_arm64": {
       "./target/release/libvideoplay_plugin.dylib": "videoplay_plugin.dylib"
     }
   },
   "type": "sys",
   "uuid": "4d10d761-c493-4fbf-9aa3-480a51af12d9",
-  "version": "0.1.9"
+  "version": "0.1.10"
 }
